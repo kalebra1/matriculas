@@ -1,0 +1,408 @@
+{
+const EMP = [
+  { id: 'citylogic', n: 'CityLogic' },
+  { id: 'delcom', n: 'Delcom', tipos: true }, // en Delcom se distingue tarjeta física y comodín
+  { id: 'areatrans', n: 'Área Trans' }
+];
+const $ = i => document.getElementById(i), emp = id => EMP.find(e => e.id === id);
+const el = (t, p, ...h) => { const e = Object.assign(document.createElement(t), p); e.append(...h); return e; };
+const lee = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+const pon = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } };
+
+// listas = { delcom: { fecha, l: [{ p: '1234BCD', t: 'tarjeta' | 'comodin' | null }] } }
+let listas = lee('listas', {}), actual = lee('actual', null), num = '', elegida = null, hoja = null, vista = 'buscar';
+const lista = () => (listas[actual] || { l: [] }).l;
+// En Delcom, lo que no pone tarjeta es comodín
+if (listas.delcom) listas.delcom.l.forEach(m => { m.t = m.t || 'comodin'; });
+const NTIPO = { tarjeta: 'Tarjeta física', comodin: 'Comodín' };
+
+const cuantas = n => n === 1 ? '1 matrícula' : n + ' matrículas';
+
+function ver(v) {
+  vista = v;
+  for (const x of ['buscar', 'empresa', 'leyendo', 'revisar']) $(x).hidden = x !== v;
+  for (const x of ['empresa', 'revisar']) $(x).className = 'vista ' + (actual || '');
+  if (v === 'buscar') pintaBuscar(); if (v === 'empresa') pintaEmpresa(); if (v === 'revisar') pintaRevisar();
+}
+
+/* ---------- Pantalla de cada empresa: fotos y lista ---------- */
+const camion = n => `<svg viewBox="0 0 360 170" aria-hidden="true"><ellipse cx="180" cy="160" rx="172" ry="8" fill="#0004"/><g class="caja"><path d="M250 44h48q12 0 19 11l27 43q6 9 6 20v14q0 10-10 10h-90z" fill="#fff"/><path d="M264 58h32q7 0 11 7l20 34h-63z" fill="#24404f"/><path d="M264 92l30-34h-30z" fill="#ffffff2e"/><rect x="334" y="112" width="14" height="14" rx="6" fill="#ffd95a"/><rect x="8" y="8" width="238" height="130" rx="18" fill="var(--c)"/><path d="M8 112h238v8q0 18-18 18H26q-18 0-18-18z" fill="#0002"/><rect x="4" y="134" width="346" height="10" rx="5" fill="#1b2127"/><text x="127" y="74" text-anchor="middle" dominant-baseline="central" font-family="Barlow" font-weight="700" font-size="42" fill="var(--t)">${n}</text></g>${[62, 292].map(x => `<g class="rueda"><circle cx="${x}" cy="140" r="21" fill="#15191d"/><circle cx="${x}" cy="140" r="10" fill="#c9d1d8"/><path d="M${x} 132v16M${x - 8} 140h16" stroke="#6d7780" stroke-width="3"/></g>`).join('')}</svg>`;
+const dia = (f, largo) => { const d = new Date(f), h = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' }); return d.toLocaleDateString('es-ES', largo ? { weekday: 'long', day: 'numeric', month: 'long' } : { day: 'numeric', month: 'short' }).replace('.', '') + ', ' + h; };
+function pintaEmpresa() {
+  const e = emp(actual), d = listas[actual];
+  $('empresa').querySelector('h1').textContent = e.n; $('empresa').querySelector('.camion').innerHTML = camion(e.n);
+  $('cuantasE').textContent = d ? cuantas(d.l.length) : 'Falta la hoja';
+  $('fecha').textContent = !d ? 'Haz una foto a la hoja de ' + e.n + '.' : d.fecha ? 'Última actualización: ' + dia(d.fecha, true) : 'Puestas a mano. Falta la foto de la hoja.';
+  $('ojo').textContent = d ? 'Al guardar una foto nueva se borra esta lista.' : '';
+  $('lista').hidden = !d;
+}
+
+/* ---------- Buscar ---------- */
+const TECLAS = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '+', '0', '<'];
+$('teclas').append(...TECLAS.map(t => {
+  const b = el('button', { textContent: t, onclick: () => tecla(t) });
+  if (t === '<') { b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M9 5h11v14H9l-6-7zM12 9.500l5 5M17 9.500l-5 5"/></svg>'; b.setAttribute('aria-label', 'Quitar el último número'); }
+  if (t === '+') { b.innerHTML = '<svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Añadir'; b.setAttribute('aria-label', 'Añadir una matrícula a mano'); }
+  if (t === '+' || t === '<') b.className = 'aux';
+  return b;
+}));
+function tecla(t) {
+  $('aviso').hidden = true;
+  if (t === '+') return meterAMano(elegida ? '' : num);
+  if (t === 'Borrar') num = ''; else if (t === '<') num = num.slice(0, -1);
+  else if (elegida || num.length >= 4 && !todas().some(x => cifras(x.m.p).includes(num + t))) num = t; // con 4 cifras puestas, empieza la siguiente
+  else num += t;
+  elegida = null; pintaBuscar();
+  if (navigator.vibrate && num.length > 3 && t !== '<') navigator.vibrate($('buscar').classList.contains('mal') ? [70, 60, 70] : 35); // se nota sin mirar
+}
+$('limpia').onclick = () => tecla('Borrar');
+addEventListener('keydown', e => {
+  if (vista !== 'buscar' || !$('pide').hidden || !$('mano').hidden) return;
+  if (/^\d$/.test(e.key)) tecla(e.key); else if (e.key === 'Backspace') tecla('<'); else if (e.key === 'Escape') tecla('Borrar');
+});
+const todas = () => EMP.flatMap(e => (listas[e.id] || { l: [] }).l.map(m => ({ m, e }))); // todas las empresas juntas
+const cifras = p => p.replace(/\D/g, '');
+
+// Meter una matrícula sin foto: se guarda al momento
+function meterAMano(n, de) { // de: empresa fija, o ninguna para elegirla aquí
+  const m = { p: '', t: 'comodin' }, H = $('mano'); let e = de ? emp(de) : null;
+  const i = el('input', { id: 'manoP', value: n ? n + ' ' : '', placeholder: '1234 BCD', autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, maxLength: 12 });
+  i.setAttribute('aria-label', 'Matrícula'); const fallo = el('p', { className: 'nota' }), tipo = selTipo(m, () => {});
+  const cierra = () => { H.hidden = true; i.blur(); };
+  const cual = el('div', { className: 'cualE' }, ...EMP.map(x => el('button', { className: x.id, textContent: x.n, onclick: () => { e = x; fallo.textContent = ''; marca(); } })));
+  const marca = () => { [...cual.children].forEach((b, k) => b.setAttribute('aria-pressed', EMP[k] === e)); tipo.hidden = !(e && e.tipos); };
+  const guarda = () => {
+    m.p = Mat.norma(i.value);
+    if (!valida(m.p)) { fallo.textContent = 'Escribe la matrícula con sus números y letras.'; return; }
+    if (!e) { fallo.textContent = 'Toca de qué empresa es.'; return; }
+    const habia = listas[e.id], d = habia || { fecha: null, l: [] };
+    if (d.l.some(x => x.p === m.p)) { fallo.textContent = Mat.bonita(m.p) + ' ya está en ' + e.n + '.'; return; }
+    listas[e.id] = d; d.l.unshift({ p: m.p, t: e.tipos ? m.t : null });
+    if (!pon('listas', listas)) { d.l.shift(); if (!habia) delete listas[e.id]; fallo.textContent = 'No se ha podido guardar: el móvil no tiene espacio.'; return; }
+    cierra(); if (vista === 'buscar') { num = cifras(m.p); elegida = m.p; }
+    ver(vista); aviso(Mat.bonita(m.p) + ' guardada en ' + e.n + '.');
+  };
+  i.onkeydown = v => { if (v.key === 'Enter') guarda(); }; i.oninput = () => { fallo.textContent = ''; };
+  H.firstElementChild.replaceChildren(el('h2', { textContent: de ? 'Meter a mano en ' + e.n : 'Meter a mano' }), i, ...(de ? [] : [cual]), tipo, fallo,
+    el('div', { className: 'dos' }, el('button', { id: 'manoNo', textContent: 'Cancelar', onclick: cierra }), el('button', { id: 'manoSi', textContent: 'Guardar', onclick: guarda })));
+  marca(); H.hidden = false; i.focus(); i.setSelectionRange(i.value.length, i.value.length);
+}
+$('mas').onclick = () => meterAMano('', actual);
+
+function selTipo(m, alCambiar) {
+  const d = el('div', { className: 'tipo' });
+  for (const t of ['tarjeta', 'comodin']) {
+    const b = el('button', { textContent: NTIPO[t], onclick: () => { m.t = t; m.supuesto = false; [...d.children].forEach(x => x.setAttribute('aria-pressed', x === b)); alCambiar(); } });
+    b.setAttribute('aria-pressed', m.t === t); d.append(b);
+  }
+  return d;
+}
+
+function pintaBuscar() {
+  const S = $('sale'), N = $('num'), T = todas(), pone = (...x) => N.replaceChildren(...x.map(([t, h]) => el('span', { textContent: t, className: h ? 'hueco' : '' })));
+  $('empresas').replaceChildren(...EMP.map(e => {
+    const d = listas[e.id];
+    return el('button', { className: e.id, onclick: () => { actual = e.id; pon('actual', actual); ver('empresa'); } },
+      el('b', { textContent: e.n }), el('em', { textContent: d ? d.l.length : 0 }), el('span', { textContent: d && d.l.length === 1 ? 'matrícula' : 'matrículas' }),
+      ...(d && d.fecha ? [el('span', { className: 'act', textContent: 'Actualizado' })] : []), el('span', { textContent: d && d.fecha ? dia(d.fecha) : d ? 'A mano' : 'Falta la hoja' }));
+  }));
+  const V = $('buscar'), pon1 = c => { V.className = 'vista ' + c; }; pon1(''); $('limpia').hidden = !num;
+  S.replaceChildren(); S.scrollTop = 0;
+  const aMano = t => el('button', { className: 'mano', textContent: t, onclick: () => meterAMano(num) });
+  const faltan = EMP.filter(e => !(listas[e.id] && listas[e.id].fecha)).map(e => e.n), y = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1];
+
+  if (!num) {
+    pone(['0000', 1]);
+    S.append(el('p', { className: 'dice', textContent: T.length ? 'Escribe el número de la matrícula' : 'Toca una empresa y haz la foto a su hoja' }));
+    return;
+  }
+
+  const casan = elegida ? T.filter(x => x.m.p === elegida) : T.filter(x => cifras(x.m.p).includes(num));
+  const placas = [...new Set(casan.map(x => x.m.p))].sort((a, b) => !cifras(a).startsWith(num) - !cifras(b).startsWith(num) || (a < b ? -1 : 1));
+  const botones = (ps, l) => el('div', { className: 'varias' }, ...ps.map(p => {
+    const b = el('button', { textContent: Mat.bonita(p), onclick: () => { elegida = p; pintaBuscar(); } });
+    b.append(el('small', { textContent: l.filter(x => x.m.p === p).map(x => x.e.n).join(' y ') })); return b;
+  }));
+
+  if (!placas.length) {
+    pone([num]); pon1('mal');
+    S.append(el('h2', { textContent: 'NO ESTÁ' }), el('p', { textContent: faltan.length === 3 ? 'Todavía no hay ninguna hoja.' : faltan.length ? 'Ojo: falta la hoja de ' + y(faltan) + '.' : 'En ninguna de las tres empresas.' }));
+    // por si un número se leyó mal en la foto
+    const cerca = num.length > 3 ? T.filter(({ m }) => { const c = cifras(m.p); return c.length === num.length && [...c].filter((x, i) => x !== num[i]).length === 1; }) : [];
+    if (cerca.length) S.append(el('p', { textContent: 'Se parece a esta. Si dudas, mira la hoja:' }), botones([...new Set(cerca.map(x => x.m.p))].slice(0, 4), cerca));
+    if (num.length > 3) S.append(aMano('Meter la ' + num + ' a mano'));
+    return;
+  }
+  if (placas.length === 1 && (elegida || num.length > 3)) {
+    pone(...Mat.bonita(placas[0]).split(' ').map(x => [x])); pon1('ok');
+    S.append(el('h2', { textContent: 'SÍ ESTÁ' }), ...casan.map(({ m, e }) => {
+      const c = el('div', { className: 'de ' + e.id + (casan.length > 1 || innerHeight < 640 ? ' fila2' : '') }, el('b', { textContent: e.n }));
+      if (e.tipos) {
+        const otro = m.t === 'tarjeta' ? 'comodin' : 'tarjeta';
+        c.append(el('strong', { textContent: m.t === 'tarjeta' ? 'TARJETA FÍSICA' : 'COMODÍN' }),
+          el('button', { className: 'cambia', textContent: 'Cambiar a ' + NTIPO[otro].toLowerCase(), onclick: () => { m.t = otro; pon('listas', listas); elegida = m.p; pintaBuscar(); } }));
+      }
+      return c;
+    }));
+    return;
+  }
+  if (num.length > 3) {
+    pone([num], ['¿?', 1]); pon1('ok');
+    S.append(el('h2', { textContent: 'SÍ ESTÁ' }), el('p', { textContent: 'Hay ' + placas.length + ' con ese número. Toca la que tenga las mismas letras:' }), botones(placas, casan));
+  } else {
+    pon1('elige'); const u = placas.length === 1 ? Mat.bonita(placas[0]) : '';
+    if (u.startsWith(num)) pone([num], [u.slice(num.length), 1]); else pone([num], ['0000'.slice(num.length), 1]);
+    S.append(el('p', { className: 'dice', textContent: placas.length > 30 ? 'Hay ' + placas.length + ' con esos números. Sigue escribiendo.' : 'Sigue escribiendo, o toca la que sea:' }));
+    if (placas.length <= 30) S.append(botones(placas, casan));
+  }
+}
+
+/* ---------- Foto, imagen o PDF ---------- */
+const movil = window.Android; // puente con la app instalada; en un navegador no existe
+const camara = () => movil ? movil.foto() : $('fcam').click();
+$('foto').onclick = camara;
+$('otra').onclick = () => { hoja.cerca = null; pon('borrador', hoja); camara(); };
+const recibe = f => hoja && hoja.cerca ? leerCerca(f) : leerArchivos(f);
+$('archivo').onclick = () => movil ? movil.elegir() : $('farch').click();
+$('fcam').onchange = $('farch').onchange = e => { const f = [...e.target.files]; e.target.value = ''; if (f.length) recibe(f); };
+window.entrada = async () => { // la app instalada avisa de que hay archivos preparados
+  const n = movil.tomar(); if (!n || !actual) return;
+  const f = []; for (let i = 0; i < n; i++) f.push(await (await fetch('entrada/' + i + '?' + Date.now())).blob());
+  recibe(f);
+};
+window.avisar = t => aviso(t);
+
+const LADO = 2600;
+async function* paginas(f) {
+  if (/pdf/.test(f.type)) {
+    await import('./ocr/pdfw.mjs'); const pdf = await import('./ocr/pdf.mjs');
+    const doc = await pdf.getDocument({ data: await f.arrayBuffer(), useSystemFonts: true, isEvalSupported: false }).promise;
+    for (let i = 1; i <= doc.numPages; i++) {
+      const p = await doc.getPage(i), v0 = p.getViewport({ scale: 1 }), v = p.getViewport({ scale: 2200 / Math.max(v0.width, v0.height) });
+      const c = el('canvas', { width: v.width | 0, height: v.height | 0 }), x = c.getContext('2d', { willReadFrequently: true });
+      await p.render({ canvasContext: x, viewport: v }).promise;
+      // si el PDF trae el texto dentro, se usa tal cual, sin reconocer nada
+      const lineas = (await p.getTextContent()).items.filter(t => t.str && t.str.trim()).map(t => {
+        const m = pdf.Util.transform(v.transform, t.transform), a = Math.atan2(m[1], m[0]), h = Math.hypot(m[2], m[3]), w = t.width * v.scale, co = Math.cos(a), si = Math.sin(a);
+        return { t: t.str, conf: 1, raya: 0, a, w, h, cx: m[4] + w / 2 * co + h * .35 * si, cy: m[5] + w / 2 * si - h * .35 * co };
+      });
+      yield { c, x, lineas };
+    }
+  } else {
+    const b = await createImageBitmap(f), s = Math.min(1, LADO / Math.max(b.width, b.height));
+    const c = el('canvas', { width: b.width * s | 0, height: b.height * s | 0 }), x = c.getContext('2d', { willReadFrequently: true });
+    x.imageSmoothingQuality = 'high'; x.drawImage(b, 0, 0, c.width, c.height); b.close(); yield { c, x };
+  }
+}
+
+let fotos = []; // las páginas de esta hoja, para enseñarlas al revisar; se olvidan al guardar
+async function leerPaginas(files, guardaFoto) {
+  const e = emp(actual), nuevas = []; let mal = 0, pag = 0;
+  ver('leyendo');
+  const barra = $('leyendo').querySelector('.barra div'), tit = $('leyendo').querySelector('b'), img = $('leyendo').querySelector('img');
+  for (const f of files) {
+    try {
+      for await (const P of paginas(f)) {
+        pag++; barra.style.width = '3%'; tit.textContent = pag > 1 ? 'Leyendo la página ' + pag + '…' : 'Leyendo la hoja…';
+        const mini = el('canvas', { width: P.c.width / 3 | 0, height: P.c.height / 3 | 0 }); mini.getContext('2d').drawImage(P.c, 0, 0, mini.width, mini.height); img.src = mini.toDataURL('image/jpeg', .7);
+        let q = P.lineas ? Mat.deHoja(P.lineas, e.tipos) : [];
+        if (!q.length) {
+          const r = await Motor.leer(P.x.getImageData(0, 0, P.c.width, P.c.height), v => { barra.style.width = v * 100 + '%'; });
+          P.c.width = r.img.width; P.c.height = r.img.height; P.x.putImageData(new ImageData(r.img.data, r.img.width, r.img.height), 0, 0);
+          q = Mat.deHoja(r.lineas, e.tipos);
+        }
+        if (!q.length) mal++;
+        let pg = null;
+        if (guardaFoto && q.length) {
+          const s = Math.min(1, 1500 / Math.max(P.c.width, P.c.height)), g = el('canvas', { width: P.c.width * s | 0, height: P.c.height * s | 0 });
+          g.getContext('2d').drawImage(P.c, 0, 0, g.width, g.height); pg = fotos.push(g.toDataURL('image/jpeg', .72)) - 1;
+        }
+        const W = P.c.width, H = P.c.height;
+        for (const m of q) nuevas.push({ pg, x: m.caja.cx / W, y: m.caja.cy / H, w: m.caja.w / W, h: m.caja.h / H, ileg: m.ileg, p: m.p, t: m.tipo, tipo: m.tipo, dud: m.dud, nota: m.nota, tipoDud: m.tipoDud, tachada: m.tachada, corregida: m.corregida, img: recorte(P.c, m.caja, e.tipos) });
+        P.c.width = 1;
+      }
+    } catch (err) { console.error(err); mal++; }
+  }
+  return { nuevas, mal };
+}
+
+async function leerArchivos(files) {
+  const previas = hoja && !hoja.edita ? hoja.f : []; if (!previas.length) fotos = [];
+  const { nuevas, mal } = await leerPaginas(files, true);
+  const f = Mat.unir(previas.map(m => ({ ...m, tipo: m.supuesto ? null : m.t })).concat(nuevas)).map(m => ({ ...m, t: m.tipo || (emp(actual).tipos ? 'comodin' : null), supuesto: !m.tipo }));
+  if (!f.length) { hoja = null; ver('empresa'); aviso('No he encontrado matrículas. Haz la foto más de cerca, con luz y sin mover el móvil.'); return; }
+  let n = 0; f.forEach(m => { if (porMirar(m)) m.n = ++n; else delete m.n; });
+  hoja = { emp: actual, f }; pon('borrador', hoja); ver('revisar');
+  if (mal) aviso(mal === 1 ? 'En una página no he encontrado matrículas.' : 'En ' + mal + ' páginas no he encontrado matrículas.');
+}
+
+// Foto de cerca: arregla la matrícula pedida y, de paso, las otras dudosas que salgan en ella
+async function leerCerca(files) {
+  const n = hoja.cerca; hoja.cerca = null;
+  const { nuevas } = await leerPaginas(files, false), claras = nuevas.filter(m => !m.ileg && !m.tachada), m = hoja.f.find(x => x.n === n);
+  const cambia = (m, k) => { Object.assign(m, { p: k.p, img: k.img, dud: false, nota: null, ileg: false, tachada: false, visto: true, tipoDud: false }); if (k.t) { m.t = k.t; m.supuesto = false; } };
+  const mejor = m => claras.map(k => [Mat.dist(k.p, m.p), k]).sort((a, b) => a[0] - b[0])[0];
+  let hecha = false;
+  if (m && claras.length) {
+    const [d, k] = mejor(m);
+    if (claras.length === 1 || d <= 3) { cambia(m, k); hecha = true; }
+    for (const o of hoja.f) if (o !== m && porMirar(o)) { const [d2, k2] = mejor(o); if (d2 <= 1) cambia(o, k2); }
+  }
+  pon('borrador', hoja); ver('revisar'); irA(n);
+  aviso(hecha ? 'En la foto de cerca leo ' + Mat.bonita(m.p) + '. Comprueba que está bien.' : claras.length ? 'No encuentro esa matrícula en la foto. Enfoca solo esa, o escríbela a mano.' : 'Tampoco se lee bien. Escríbela a mano.');
+}
+
+function recorte(c, k, ancho) { // trocito de la foto con la matrícula (y lo que tenga a la derecha, en Delcom)
+  const h = k.h * 1.5, w = k.w * (ancho ? 3.9 : 1.15), s = 60 / h, d = el('canvas', { width: Math.min(620, w * s) | 0, height: 60 }), x = d.getContext('2d');
+  x.scale(s, s); x.translate(k.w * .06 + k.w / 2, h / 2); x.rotate(-k.a); x.translate(-k.cx, -k.cy); x.drawImage(c, 0, 0);
+  return d.toDataURL('image/jpeg', .72);
+}
+
+/* ---------- Revisar lo leído y editar la lista ---------- */
+const CRUZ = '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const valida = p => p.length >= 4 && p.length <= 10 && /\d/.test(p);
+const porMirar = m => !m.visto && !m.tachada && (m.dud || m.ileg);
+const buenas = () => hoja.f.filter(m => !m.tachada && !m.ileg && valida(m.p));
+
+function pintaRevisar() {
+  const e = emp(actual), C = $('cuerpo'), rev = hoja.edita ? [] : hoja.f.filter(m => m.n), ok = hoja.f.filter(m => !rev.includes(m) && !m.tachada), tach = hoja.f.filter(m => m.tachada);
+  $('revisar').querySelector('h1').textContent = e.n; $('otra').hidden = !!hoja.edita;
+  const suelta = el('input', { id: 'suelta', placeholder: 'Añadir una a mano', autocomplete: 'off', autocapitalize: 'characters', maxLength: 12 });
+  const mete = () => {
+    const p = Mat.norma(suelta.value); if (!valida(p)) return aviso('Escribe la matrícula con sus números y letras.');
+    if (hoja.f.some(m => m.p === p && !m.tachada)) return aviso(Mat.bonita(p) + ' ya está en la lista.');
+    hoja.f = hoja.f.filter(m => m.p !== p); hoja.f.unshift({ p, t: e.tipos ? 'comodin' : null }); cambio(); pintaRevisar(); $('cuerpo').scrollTop = 0;
+  };
+  suelta.onkeydown = v => { if (v.key === 'Enter') mete(); };
+  C.replaceChildren(el('div', { className: 'anade' }, suelta, el('button', { textContent: 'Añadir', onclick: mete })));
+  if (rev.length) C.append(el('h2', { textContent: rev.length === 1 ? 'Hay una que no se ve clara' : 'Hay ' + rev.length + ' que no se ven claras' }),
+    el('p', { textContent: fotos.length ? 'Toca un número para ir a esa matrícula. Toca la foto para verla más grande.' : 'Compáralas con el trozo de foto.' }), ...laminas(rev), ...rev.map(m => fila(m, e)));
+  // las tachadas se quitan solas; se nombran por si alguna no lo estaba
+  if (tach.length) C.append(el('h2', { textContent: 'Quitadas por estar tachadas' }), el('p', { textContent: 'Si alguna no lo estaba, tócala para ponerla.' }),
+    el('div', { className: 'tach' }, ...tach.map(m => el('button', { textContent: Mat.bonita(m.p), onclick: () => { m.tachada = false; m.visto = true; cambio(); pintaRevisar(); aviso(Mat.bonita(m.p) + ' puesta en la lista.'); } }))));
+  if (ok.length) {
+    if (rev.length || tach.length) C.append(el('h2', { textContent: 'Leídas sin dudas' }));
+    C.append(...ok.map(m => fila(m, e)));
+  }
+  pintaTotal(); C.scrollTop = 0;
+}
+// La foto con un cuadro numerado en cada matrícula dudosa
+function laminas(rev) {
+  return fotos.map((src, pg) => {
+    const suyas = rev.filter(m => m.pg === pg); if (!suyas.length) return null;
+    const im = el('img', { src, alt: 'Foto de la hoja con las dudosas marcadas' }), papel = el('div', { className: 'papel' }, im), marco = el('div', { className: 'marco' }, papel);
+    for (const m of suyas) {
+      const b = el('button', { className: 'marca', onclick: () => irA(m.n) }, el('span', { textContent: m.n }));
+      b.dataset.n = m.n; b.setAttribute('aria-label', 'Dudosa número ' + m.n); b.classList.toggle('hecha', !porMirar(m));
+      const aw = Math.max(m.w * 1.12, .03), ah = Math.max(m.h * 1.3, .012);
+      b.style.cssText = `left:${(m.x - aw / 2) * 100}%;top:${(m.y - ah / 2) * 100}%;width:${aw * 100}%;height:${ah * 100}%`; papel.append(b);
+    }
+    im.onclick = ev => { // acerca o aleja donde se toca
+      const r = im.getBoundingClientRect(), fx = (ev.clientX - r.left) / r.width, fy = (ev.clientY - r.top) / r.height, q = marco.getBoundingClientRect();
+      marco.classList.toggle('grande'); const z = im.getBoundingClientRect();
+      marco.scrollLeft = fx * z.width - (ev.clientX - q.left); marco.scrollTop = fy * z.height - (ev.clientY - q.top);
+    };
+    return marco;
+  }).filter(Boolean);
+}
+function irA(n) {
+  const F = $('cuerpo').querySelector('.fila[data-n="' + n + '"]'); if (!F) return;
+  F.scrollIntoView({ block: 'center' }); F.classList.add('luz'); setTimeout(() => F.classList.remove('luz'), 1600);
+}
+
+function pintaTotal() {
+  const n = buenas().length; $('cuantas').textContent = cuantas(n);
+  $('guardar').textContent = hoja.edita ? 'Guardar cambios' : 'Guardar ' + n; $('guardar').disabled = !n;
+}
+function cambio() { hoja.tocada = true; if (!hoja.edita) pon('borrador', hoja); pintaTotal(); }
+
+function fila(m, e) {
+  const F = el('div', { className: 'fila' }); if (m.n) F.dataset.n = m.n;
+  const listo = () => { m.visto = true; m.ileg = m.tachada = m.dud = m.tipoDud = false; cambio(); pinta(); const b = $('cuerpo').querySelector('.marca[data-n="' + m.n + '"]'); if (b) b.classList.add('hecha'); };
+  const pinta = () => {
+    F.replaceChildren(); 
+    if (m.n) F.append(el('b', { className: 'cual' + (porMirar(m) ? '' : ' hecha'), textContent: m.n + (porMirar(m) ? '' : ', revisada') }));
+    if (m.img) F.append(el('img', { src: m.img, alt: 'Trozo de la foto' }));
+    if (m.ileg) F.append(el('p', { className: 'nota', textContent: 'Casi no se lee: no se guarda hasta que la confirmes.' }));
+    else if (m.dud) F.append(el('p', { className: 'nota', textContent: m.nota || 'No se lee del todo bien.' }));
+    const i = el('input', { value: Mat.bonita(m.p), autocomplete: 'off', autocapitalize: 'characters', maxLength: 12, spellcheck: false });
+    i.setAttribute('aria-label', 'Matrícula'); i.oninput = () => { m.p = Mat.norma(i.value); cambio(); }; i.onblur = () => { i.value = Mat.bonita(m.p); };
+    i.onchange = () => { if (m.n && porMirar(m) && valida(m.p)) listo(); }; // escrita a mano: queda revisada
+    const q = el('button', { className: 'quita', innerHTML: CRUZ, onclick: () => { hoja.f.splice(hoja.f.indexOf(m), 1); F.remove(); const b = m.n && $('cuerpo').querySelector('.marca[data-n="' + m.n + '"]'); if (b) b.remove(); cambio(); } });
+    q.setAttribute('aria-label', 'Quitar ' + Mat.bonita(m.p));
+    F.append(el('div', { className: 'm' }, i, q));
+    if (m.n && porMirar(m)) F.append(el('div', { className: 'dos' },
+      el('button', { className: 'mete', textContent: 'Foto de cerca', onclick: () => { hoja.cerca = m.n; pon('borrador', hoja); camara(); } }),
+      el('button', { className: 'mete', textContent: 'Está bien', onclick: () => valida(m.p) ? listo() : aviso('Escribe la matrícula con sus números y letras.') })));
+    if (e.tipos) F.append(selTipo(m, cambio));
+  };
+  pinta(); return F;
+}
+
+$('lista').onclick = () => { hoja = { emp: actual, edita: true, f: lista().map(m => ({ ...m })) }; ver('revisar'); };
+$('guardar').onclick = () => {
+  const faltan = hoja.edita ? 0 : hoja.f.filter(m => porMirar(m)).length;
+  if (faltan) pide(faltan === 1 ? 'Queda una sin comprobar. Puede estar mal leída.' : 'Quedan ' + faltan + ' sin comprobar. Pueden estar mal leídas.', 'Guardar así', 'Volver a mirarlas', guardar); else guardar();
+};
+function guardar() {
+  const vistas = new Set(), l = buenas().filter(m => !vistas.has(m.p) && vistas.add(m.p)).map(m => ({ p: m.p, t: m.t || null })), antes = listas[actual];
+  if (!l.length) return;
+  listas[actual] = { fecha: hoja.edita ? antes.fecha : Date.now(), l };
+  if (!pon('listas', listas)) { listas[actual] = antes; return aviso('No se ha podido guardar: el móvil no tiene espacio.'); }
+  const id = actual, ed = hoja.edita; hoja = null; fotos = []; pon('borrador', null); num = ''; elegida = null; ver('buscar');
+  aviso(ed ? 'Cambios guardados.' : 'Guardadas ' + cuantas(l.length) + ' de ' + emp(id).n + '.' + (antes ? ' La lista anterior se ha borrado.' : ''), antes && (() => { listas[id] = antes; pon('listas', listas); ver(vista); }));
+}
+
+/* ---------- Avisos y volver ---------- */
+let reloj;
+function aviso(t, deshacer) {
+  const A = $('aviso'), b = A.querySelector('button'); A.querySelector('span').textContent = t; b.hidden = !deshacer; A.hidden = false;
+  b.onclick = () => { A.hidden = true; deshacer(); };
+  clearTimeout(reloj); reloj = setTimeout(() => { A.hidden = true; }, deshacer ? 8000 : 5000);
+}
+function pide(t, si, no, hacer) {
+  $('pide').querySelector('p').textContent = t; $('siP').textContent = si; $('noP').textContent = no; $('pide').hidden = false;
+  $('siP').onclick = () => { $('pide').hidden = true; hacer(); }; $('noP').onclick = () => { $('pide').hidden = true; };
+}
+window.atras = () => { // también lo llama el botón de atrás del móvil
+  if (!$('nueva').hidden) { if (!$('nueva').classList.contains('bajando')) $('nueva').hidden = true; return true; }
+  if (!$('pide').hidden) { $('pide').hidden = true; return true; }
+  if (!$('mano').hidden) { $('mano').hidden = true; return true; }
+  if (vista === 'buscar') { if (!num) return false; tecla('Borrar'); return true; }
+  if (vista === 'leyendo') return true;
+  if (vista === 'revisar') {
+    const sal = () => { hoja = null; fotos = []; pon('borrador', null); ver('empresa'); };
+    if (hoja.edita && !hoja.tocada) sal(); else pide(hoja.edita ? 'Hay cambios sin guardar.' : 'La hoja nueva no está guardada. Si sales, te quedas con la de antes.', 'Salir sin guardar', 'Seguir aquí', sal);
+    return true;
+  }
+  num = ''; elegida = null; ver('buscar'); return true;
+};
+document.querySelectorAll('[data-atras]').forEach(b => { b.onclick = window.atras; });
+
+/* ---------- Arranque ---------- */
+hoja = lee('borrador', null);
+if (hoja && emp(hoja.emp)) { actual = hoja.emp; ver('revisar'); } else { hoja = null; ver('buscar'); }
+if (movil && movil.pendiente()) window.entrada();
+
+/* ---------- Versiones nuevas ---------- */
+const conVersiones = movil && movil.version;
+let versionNueva = null;
+window.hayVersion = v => { // lo primero que se ve al abrir, salvo que haya una hoja a medias
+  versionNueva = v; if (vista !== 'buscar' && vista !== 'empresa') return;
+  $('verTit').textContent = 'Versión ' + v.nombre; $('verQue').replaceChildren(...v.cambios.map(t => el('li', { textContent: t })));
+  $('verMal').textContent = ''; $('nueva').classList.remove('bajando'); $('nueva').hidden = false;
+};
+window.avanceVersion = x => { $('nueva').querySelector('.barra div').style.width = x + '%'; };
+window.falloVersion = t => { $('nueva').classList.remove('bajando'); $('verMal').textContent = t; };
+$('verSi').onclick = () => { window.avanceVersion(2); $('verMal').textContent = ''; $('nueva').classList.add('bajando'); movil.actualizar(); };
+$('verNo').onclick = () => { $('nueva').hidden = true; };
+$('cualVer').hidden = !conVersiones;
+if (conVersiones) {
+  $('cualVer').textContent = 'Versión ' + movil.version() + ' · Buscar actualización';
+  $('cualVer').onclick = () => movil.buscarVersion();
+  movil.arrancada();
+  const v = movil.version(); // tras actualizar, se confirma una vez
+  if (lee('version', '') !== v) { pon('version', v); aviso('Ya tienes la versión ' + v + '.'); }
+}
+setTimeout(() => Motor.arrancar().catch(e => console.error(e)), 600); // deja el lector preparado
+}
