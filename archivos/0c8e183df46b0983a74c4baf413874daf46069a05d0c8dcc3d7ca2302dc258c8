@@ -177,6 +177,7 @@ window.entrada = async () => { // la app instalada avisa de que hay archivos pre
 window.avisar = t => aviso(t);
 
 const LADO = 2600;
+const imagen = f => new Promise((ok, mal) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => mal(Error('No se abre la foto')); i.src = URL.createObjectURL(f); }); // así el iPhone abre también las HEIC y las pone derechas
 async function* paginas(f) {
   if (/pdf/.test(f.type)) {
     await import('./ocr/pdfw.mjs'); const pdf = await import('./ocr/pdf.mjs');
@@ -193,9 +194,9 @@ async function* paginas(f) {
       yield { c, x, lineas };
     }
   } else {
-    const b = await createImageBitmap(f), s = Math.min(1, LADO / Math.max(b.width, b.height));
+    const b = movil && movil.iphone ? await imagen(f) : await createImageBitmap(f), s = Math.min(1, LADO / Math.max(b.width, b.height));
     const c = el('canvas', { width: b.width * s | 0, height: b.height * s | 0 }), x = c.getContext('2d', { willReadFrequently: true });
-    x.imageSmoothingQuality = 'high'; x.drawImage(b, 0, 0, c.width, c.height); b.close(); yield { c, x };
+    x.imageSmoothingQuality = 'high'; x.drawImage(b, 0, 0, c.width, c.height); if (b.close) b.close(); else URL.revokeObjectURL(b.src); yield { c, x };
   }
 }
 
@@ -399,7 +400,7 @@ if (hoja && emp(hoja.emp)) { actual = hoja.emp; ver('revisar'); } else { hoja = 
 if (movil && movil.pendiente()) window.entrada();
 
 /* ---------- Personas y lista de todos ---------- */
-const INSTALA = 'https://github.com/kalebra1/matriculas/raw/main/Matriculas.apk';
+const INSTALA = 'https://kalebra1.github.io/matriculas/'; // página para elegir Android o iPhone
 const ventana = (...h) => { $('mano').firstElementChild.replaceChildren(...h.filter(Boolean)); $('mano').hidden = false; }, cierraV = () => { $('mano').hidden = true; };
 const boton = (t, f, c) => el('button', { className: 'largo ' + (c || ''), textContent: t, onclick: f });
 const tit = t => el('h2', { textContent: t }), par = t => el('p', { textContent: t }), nota = () => el('p', { className: 'nota' });
@@ -430,7 +431,7 @@ async function empieza() {
     const i = await Comp.info(c); if (!i) throw Error('Ese código no es de ninguna lista. Revisa que esté completo.'); pideNombre(c, i);
   }), 'fuerte');
   ventana(tit('Hola. ¿Te han mandado un mensaje?'), par('Copia entero el mensaje que te ha pasado tu compañero y pégalo aquí.'), a,
-    movil && movil.pega ? boton('Pegar el mensaje', () => { a.value = movil.pega(); if (Comp.codigo(a.value)) sigue.click(); else f.textContent = 'Lo que tienes copiado no lleva ningún código.'; }) : null,
+    movil && movil.pega ? boton('Pegar el mensaje', async () => { try { a.value = await movil.pega(); } catch (e) { f.textContent = 'No he podido pegarlo. Mantén el dedo en el recuadro y toca «Pegar».'; return; } if (Comp.codigo(a.value)) sigue.click(); else f.textContent = 'Lo que tienes copiado no lleva ningún código.'; }) : null,
     f, sigue, boton('Ahora no', cierraV));
 }
 function pideEncargado() {
@@ -453,7 +454,11 @@ function pideClave(c, info, n, cogido) {
 }
 
 function invita() {
-  const t = 'Matrículas del trabajo. No pases este mensaje a nadie de fuera.\n\n1. Instala la app (Android): ' + INSTALA + '\n2. Copia este mensaje entero.\n3. Abre la app, pulsa «Pegar el mensaje» y pon tu nombre y una clave.\n\nCódigo: ' + Comp.clave;
+  if (Comp.yo.cerrada) return pide('Ahora mismo no puede entrar gente nueva. ¿Lo abro para tu compañero?', 'Abrir e invitar', 'Cancelar', () => { Comp.cerrada(false).then(verPersonas, e => aviso(e.message)); manda(); });
+  manda();
+}
+function manda() {
+  const t = 'Matrículas del trabajo. No pases este mensaje a nadie de fuera.\n\n1. Copia este mensaje entero.\n2. Abre este enlace, elige Android o iPhone e instala la app: ' + INSTALA + '\n3. Abre la app, pulsa «Pegar el mensaje» y pon tu nombre y una clave.\n\nCódigo: ' + Comp.clave;
   if (movil && movil.comparte) movil.comparte(t); else if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => aviso('Mensaje copiado.'), () => { });
 }
 function verYo() {
@@ -463,8 +468,8 @@ function verYo() {
 }
 function verPersonas() {
   const g = Object.entries(Comp.gente).filter(([, x]) => !x.x).sort((a, b) => !!a[1].b - !!b[1].b || a[1].d - b[1].d), f = nota();
-  const cierraP = boton(Comp.yo.cerrada ? 'No entra gente nueva · Abrir' : 'Puede entrar gente nueva · Cerrar', () => prueba(cierraP, f, async () => { await Comp.cerrada(!Comp.yo.cerrada); verPersonas(); }));
-  ventana(tit('Personas'), el('div', { className: 'gente' }, ...g.map(([u, x]) => {
+  const cierraP = boton(Comp.yo.cerrada ? 'Volver a dejar entrar gente nueva' : 'No dejar entrar a nadie más', () => prueba(cierraP, f, async () => { await Comp.cerrada(!Comp.yo.cerrada); verPersonas(); }));
+  ventana(tit('Personas'), Comp.yo.cerrada ? par('Ahora no puede entrar gente nueva.') : null, el('div', { className: 'gente' }, ...g.map(([u, x]) => {
     const b = el('button', { onclick: () => verPersona(u) }, el('b', { textContent: x.n }), el('span', { textContent: x.b ? 'Sin acceso' : u === Comp.yo.uid ? 'Expendedor (tú)' : 'Expendedor · entró el ' + dia(x.d) })); b.className = x.b ? 'fuera' : ''; b.disabled = u === Comp.yo.uid; return b;
   })), f, boton('Invitar a un compañero', invita, 'fuerte'), cierraP, boton('Mi clave para entrar en otro móvil', verMiClave), boton('Cerrar', cierraV));
 }
@@ -492,7 +497,7 @@ $('papel').onclick = () => {
     const n = 'Matriculas ' + (todas ? 'todas' : e.n.normalize('NFD').replace(/[\u0300-\u036f]/g, '')) + ' ' + new Date().toLocaleDateString('es-ES').replace(/\//g, '-') + '.pdf';
     if (movil && movil.documento) { cierraV(); movil.documento(btoa(s), n, que); }
   };
-  ventana(tit('Imprimir o enviar'), con.length > 1 ? sel : null, boton('Imprimir', () => hace('imprime'), 'fuerte'), boton('Mandar por WhatsApp o correo', () => hace('manda'), 'fuerte'), par('Se hace un PDF. Lleva matrículas de clientes: mándalo solo a gente del trabajo.'), boton('Cerrar', cierraV));
+  ventana(tit('Imprimir o enviar'), con.length > 1 ? sel : null, ...(movil && movil.iphone ? [boton('Elegir impresora, WhatsApp o correo', () => hace('manda'), 'fuerte')] : [boton('Imprimir', () => hace('imprime'), 'fuerte'), boton('Mandar por WhatsApp o correo', () => hace('manda'), 'fuerte')]), par('Se hace un PDF.' + (movil && movil.iphone ? ' En el menú que sale, toca «Imprimir», WhatsApp o Mail.' : '') + ' Lleva matrículas de clientes: mándalo solo a gente del trabajo.'), boton('Cerrar', cierraV));
 };
 const deQuien = u => Comp.quien(u) ? ', por ' + Comp.quien(u) : '';
 $('atrasE').onclick = async () => { // volver a una hoja anterior: solo el encargado
@@ -544,5 +549,5 @@ if (conVersiones) {
   const v = movil.version(); // tras actualizar, se confirma una vez
   if (lee('version', '') !== v) { pon('version', v); aviso('Ya tienes la versión ' + v + '.'); }
 }
-setTimeout(() => Motor.arrancar().catch(e => console.error(e)), 600); // deja el lector preparado
+setTimeout(async () => { if (movil && movil.iphone) await movil.lista; Motor.arrancar().catch(e => console.error(e)); }, 600); // deja el lector preparado
 }
