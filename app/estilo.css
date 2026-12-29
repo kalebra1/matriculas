@@ -1,0 +1,7 @@
+:root{--arr:env(safe-area-inset-top)}
+input,textarea{-webkit-user-select:text;user-select:text}
+html,body{overscroll-behavior:none;touch-action:manipulation}
+button,.placa{-webkit-touch-callout:none}
+#buscar .escena{padding-top:calc(14px + var(--arr))}#personas{margin-top:var(--arr)}#empresa .vuelve{margin-top:var(--arr)}
+#leyendo{padding-top:calc(24px + var(--arr))}#revisar{padding-top:var(--arr)}
+#mano,#pide{padding-bottom:var(--tapa,0px)}
