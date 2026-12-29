@@ -33,5 +33,7 @@ li svg{display:inline-block;width:25px;height:25px;vertical-align:-6px;fill:none
 const $ = i => document.getElementById(i), pon = q => { for (const x of ['i', 'a']) { $(x).hidden = x !== q; $('b' + x).setAttribute('aria-pressed', x === q); } };
 $('bi').onclick = () => pon('i'); $('ba').onclick = () => pon('a');
 const ua = navigator.userAgent, ip = /iPhone|iPad|iPod/.test(ua) || /Macintosh/.test(ua) && navigator.maxTouchPoints > 1;
-if (navigator.standalone) location.replace('app/'); else if (ip) pon('i'); else if (/Android/.test(ua)) pon('a');
+const mira = () => { const q = { '#iphone': 'i', '#android': 'a' }[location.hash]; if (q) pon(q); return q; };
+onhashchange = mira;
+if (navigator.standalone) location.replace('app/'); else if (mira()) ; else if (ip) pon('i'); else if (/Android/.test(ua)) pon('a');
 </script></body></html>

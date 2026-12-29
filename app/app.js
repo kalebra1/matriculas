@@ -454,11 +454,13 @@ function pideClave(c, info, n, cogido) {
 }
 
 function invita() {
-  if (Comp.yo.cerrada) return pide('Ahora mismo no puede entrar gente nueva. ¿Lo abro para tu compañero?', 'Abrir e invitar', 'Cancelar', () => { Comp.cerrada(false).then(verPersonas, e => aviso(e.message)); manda(); });
-  manda();
+  const b = (t, q) => boton(t, () => { if (Comp.yo.cerrada) Comp.cerrada(false).catch(e => aviso(e.message)); manda(q); }, 'fuerte');
+  ventana(tit('¿Qué móvil tiene tu compañero?'), par('Se manda un mensaje con el enlace y los pasos para su móvil.' + (Comp.yo.cerrada ? ' Ahora no puede entrar gente nueva: al invitar se vuelve a abrir.' : '')), b('iPhone', 'iphone'), b('Android', 'android'), boton('No lo sé', () => { if (Comp.yo.cerrada) Comp.cerrada(false).catch(e => aviso(e.message)); manda(''); }), boton('Volver', verPersonas));
 }
-function manda() {
-  const t = 'Matrículas del trabajo. No pases este mensaje a nadie de fuera.\n\n1. Copia este mensaje entero.\n2. Abre este enlace, elige Android o iPhone e instala la app: ' + INSTALA + '\n3. Abre la app, pulsa «Pegar el mensaje» y pon tu nombre y una clave.\n\nCódigo: ' + Comp.clave;
+function manda(q) { // q: iphone, android o nada si no se sabe
+  const abre = 'Abre Matrículas, pulsa «Pegar el mensaje» y pon tu nombre y una clave.';
+  const pasos = ['Copia este mensaje entero.', ...(q === 'iphone' ? ['Abre este enlace con Safari: ' + INSTALA + '#iphone', 'Toca Compartir y luego «Añadir a pantalla de inicio».'] : q === 'android' ? ['Abre este enlace, descarga la app e instálala: ' + INSTALA + '#android'] : ['Abre este enlace, elige iPhone o Android e instala la app: ' + INSTALA]), abre];
+  const t = 'Matrículas del trabajo. No pases este mensaje a nadie de fuera.\n\n' + pasos.map((p, i) => i + 1 + '. ' + p).join('\n') + '\n\nCódigo: ' + Comp.clave;
   if (movil && movil.comparte) movil.comparte(t); else if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => aviso('Mensaje copiado.'), () => { });
 }
 function verYo() {
