@@ -1,21 +1,23 @@
 // Lista de todos: personas con nombre y clave, encargado, y cambios al momento entre móviles.
 // Base privada (ver firebase/reglas.json). El código dice a qué lista se entra; la clave, quién es cada uno.
-// listas/código/empresa: { f: fecha de la hoja, v: último cambio, q: quién puso la hoja, h: número de hoja, m: { '1234BCD': 't' tarjeta | 'c' comodín | '-' } }
+// Para entrar hace falta una invitación: invita/código { c: lista, n: nombre, s: nombre corto, m: número, t: cuándo, u: quién la usó }. Vale una vez, para esa persona y 7 días.
+// permisos/lista/persona { i: invitar, q: quitar acceso, h: volver atrás, e: es el encargado de la estación }. Solo los escribe quien creó la lista.
+// listas/código/empresa: { f: fecha de la hoja, v: último cambio, c: quién hizo el último cambio, q: quién puso la hoja, h: número de hoja, m: { '1234BCD': 't' tarjeta | 'c' comodín | '-' } }
 const Comp = (() => {
   const P = window.PRUEBA || {}, BD = P.bd || 'https://matriculas-e06e2-default-rtdb.europe-west1.firebasedatabase.app';
   const ID = P.id || 'https://identitytoolkit.googleapis.com/v1', TK = P.tk || 'https://securetoken.googleapis.com/v1/token';
   const APP = 'AIzaSyC639OLPW5eAcaL3vSp7xmxzdo320WV5Hg'; // identificador público de la app; no da acceso a nada por sí solo
-  const RE = /[A-Z2-9]{4}(?:-[A-Z2-9]{4}){5}/, EMPRESAS = ['citylogic', 'delcom', 'areatrans'], HORA = { '.sv': 'timestamp' };
+  const RE = /[A-Z2-9]{4}(?:-[A-Z2-9]{4}){5}/, EMPRESAS = ['citylogic', 'delcom', 'areatrans'], HORA = { '.sv': 'timestamp' }, CADUCA = 7 * 864e5;
   const lee = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
   const pon = (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, JSON.stringify(v)); } catch (e) { } };
-  let clave = lee('clave', null), yo = lee('yo', null), gente = lee('gente', {}), cola = lee('cola', []);
+  let clave = lee('clave', null), yo = lee('yo', null), gente = lee('gente', {}), cola = lee('cola', []), pend = {}, permisos = lee('permisos', {});
   let remoto = null, es = null, estado = 'sin', mandando = false, reloj, vigila, pase = null, avisa = () => { };
   if (!yo) cola = [];
 
   const azar = n => { const A = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; return [...crypto.getRandomValues(new Uint8Array(n))].map(x => A[x % 32]).join(''); };
   const L = { tarjeta: 't', comodin: 'c' }, T = { t: 'tarjeta', c: 'comodin' };
   const aMapa = l => Object.fromEntries(l.map(m => [m.p, L[m.t] || '-'])), cif = p => p.replace(/\D/g, '');
-  const aLista = r => ({ fecha: r.f || null, q: r.q || null, l: Object.entries(r.m || {}).map(([p, t]) => ({ p, t: T[t] || null })).sort((a, b) => cif(a.p) < cif(b.p) ? -1 : 1) });
+  const aLista = r => ({ fecha: r.f || null, q: r.q || null, c: r.c || null, v: r.v || null, l: Object.entries(r.m || {}).map(([p, t]) => ({ p, t: T[t] || null })).sort((a, b) => cif(a.p) < cif(b.p) ? -1 : 1) });
 
   /* ----- Red ----- */
   const pide = (u, o) => fetch(u, { signal: AbortSignal.timeout(15000), ...o }).catch(() => { throw Error('Sin conexión. Prueba otra vez cuando tengas internet.'); });
@@ -47,14 +49,14 @@ const Comp = (() => {
   const vale = (r, op) => !r || (op.hoja ? (r.f || 0) <= op.f : (r.f || 0) <= op.t);
   function aplica(r, op) {
     if (!vale(r, op)) return r;
-    if (op.hoja) return { f: op.f, h: op.h, q: yo && yo.uid, m: { ...op.m } };
+    if (op.hoja) return { f: op.f, h: op.h, q: yo && yo.uid, c: yo && yo.uid, v: op.t, m: { ...op.m } };
     const m = { ...(r && r.m) }; for (const p in op.m) if (op.m[p] == null) delete m[p]; else m[p] = op.m[p];
-    return { ...r, f: (r && r.f) || op.f || 0, m };
+    return { ...r, f: (r && r.f) || op.f || 0, c: yo && yo.uid, v: op.t, m };
   }
   function junta() {
     if (!remoto) return; const o = {};
     for (const e of EMPRESAS) { let r = remoto[e] || null; for (const op of cola) if (op.e === e) r = aplica(r, op); if (r) o[e] = aLista(r); }
-    if (Object.values(o).some(d => d.q && !gente[d.q])) traeGente().catch(() => { });
+    if (Object.values(o).some(d => d.q && !gente[d.q] || d.c && !gente[d.c])) traeGente().catch(() => { });
     avisa({ listas: o });
   }
   function pone(ruta, d) {
@@ -63,13 +65,18 @@ const Comp = (() => {
     if (d == null) delete o[k[k.length - 1]]; else o[k[k.length - 1]] = d;
   }
   const cambiaEstado = x => { if (estado !== x) { estado = x; avisa({}); } };
+  const puede = k => !!yo && (yo.dueno || !!(permisos[yo.uid] || {})[k]);
   let pidiendo = null;
   function traeGente() {
     return pidiendo = pidiendo || (async () => {
-      const antes = new Set(lee('vistos', [])), g = await bd('gente/' + clave) || {}, i = await abierto('info/' + clave) || {};
-      gente = g; pon('gente', g); yo.dueno = i.dueno === yo.uid; yo.cerrada = !!i.cerrada; pon('yo', yo);
+      const antes = new Set(lee('vistos', [])), g = await bd('gente/' + clave) || {}, i = await abierto('info/' + clave) || {}, z = await bd('permisos/' + clave).catch(() => null) || {};
+      gente = g; pon('gente', g); permisos = z; pon('permisos', z); yo.dueno = i.dueno === yo.uid; yo.jefe = i.dueno; yo.num = i.i || 0; pon('yo', yo);
+      pend = {}; if (puede('i')) { // invitaciones mandadas; las ya usadas se quitan de la lista
+        const p = await bd('pend/' + clave).catch(() => null) || {}, us = new Set(Object.values(g).map(x => x.i)), fin = Object.keys(p).filter(k => us.has(k));
+        for (const k of fin) delete p[k]; pend = p; if (fin.length) junto(Object.fromEntries(fin.map(k => [`pend/${clave}/${k}`, null]))).catch(() => { });
+      }
       const nuevos = Object.keys(g).filter(u => !antes.has(u) && u !== yo.uid); pon('vistos', Object.keys(g));
-      avisa({ nuevos: yo.dueno && antes.size ? nuevos.map(u => g[u].n) : [] });
+      avisa({ cambia: true, nuevos: yo.dueno && antes.size ? nuevos.map(u => g[u].n) : [] });
     })().finally(() => { pidiendo = null; });
   }
 
@@ -83,9 +90,9 @@ const Comp = (() => {
     if (mio !== turno || document.hidden) return;
     es = new EventSource(`${BD}/listas/${clave}.json?auth=${t}`);
     // si no contesta en 10 s, o luego calla más de 80 s (la base da señales cada 30), se vuelve a conectar
-    const vivo = ms => { clearTimeout(vigila); vigila = setTimeout(reintenta, ms); }; vivo(10000);
+    let primera = true; const vivo = ms => { clearTimeout(vigila); vigila = setTimeout(reintenta, ms); }; vivo(10000);
     es.addEventListener('keep-alive', () => vivo(80000));
-    es.addEventListener('put', x => { vivo(80000); const { path, data } = JSON.parse(x.data); pone(path, data); if (estado !== 'ok') { cambiaEstado('ok'); traeGente().catch(() => { }); } junta(); manda(); });
+    es.addEventListener('put', x => { vivo(80000); const { path, data } = JSON.parse(x.data); pone(path, data); if (primera) { primera = false; cambiaEstado('ok'); traeGente().catch(() => { }); } junta(); manda(); });
     es.addEventListener('patch', x => { vivo(80000); const { path, data } = JSON.parse(x.data); for (const k in data) pone(path + '/' + k, data[k]); junta(); });
     es.addEventListener('auth_revoked', () => { pase = null; conecta(); }); es.addEventListener('cancel', falla); es.onerror = falla;
   }
@@ -102,7 +109,7 @@ const Comp = (() => {
   /* ----- Cambios ----- */
   const foto = r => ({ f: r.f || 0, s: HORA, ...(r.q ? { q: r.q } : {}), ...(r.m ? { m: r.m } : {}) }), num = r => r.h || 'v' + r.v;
   function cambioHoja(e, r, n) { // la hoja que había se guarda en el historial a la vez que entra la nueva
-    const d = { [`listas/${clave}/${e}`]: { ...n, v: HORA } }; if (r) d[`historial/${clave}/${e}/${num(r)}`] = foto(r); return d;
+    const d = { [`listas/${clave}/${e}`]: { ...n, c: yo.uid, v: HORA } }; if (r) d[`historial/${clave}/${e}/${num(r)}`] = foto(r); return d;
   }
   async function manda() {
     if (mandando || estado !== 'ok') return; mandando = true;
@@ -112,7 +119,7 @@ const Comp = (() => {
         if (vale(r, op)) {
           try {
             if (op.hoja) { if (r && r.f >= op.f) op.f = r.f + 1; await junto(cambioHoja(op.e, r, { f: op.f, h: op.h, q: yo.uid, m: op.m })); }
-            else { const d = { v: HORA }; if (!r) { d.f = 0; d.h = azar(12); } for (const p in op.m) d['m/' + p] = op.m[p]; await bd(`listas/${clave}/${op.e}`, { method: 'PATCH', body: JSON.stringify(d) }); }
+            else { const d = { v: HORA, c: yo.uid }; if (!r) { d.f = 0; d.h = azar(12); } for (const p in op.m) d['m/' + p] = op.m[p]; await bd(`listas/${clave}/${op.e}`, { method: 'PATCH', body: JSON.stringify(d) }); }
             remoto = remoto || {}; remoto[op.e] = aplica(remoto[op.e] || null, op);
           } catch (e) { if (e.cod !== 401) throw e; avisa({ fallo: 'Un cambio no se ha podido guardar para todos.' }); }
         }
@@ -136,11 +143,21 @@ const Comp = (() => {
   const pruebaNombre = n => { const s = corto(n); if (s.length < 2) throw Error('Escribe tu nombre.'); return s; };
 
   return {
-    get clave() { return clave; }, get estado() { return estado; }, get pendientes() { return cola.length; }, get yo() { return yo; }, get gente() { return gente; },
+    get clave() { return clave; }, get estado() { return estado; }, get pendientes() { return cola.length; }, get yo() { return yo; }, get gente() { return gente; }, get pend() { return pend; }, puede,
+    /** Lo que se le ha dejado hacer a alguien. */
+    permisos: u => permisos[u] || {}, esDueno: u => !!yo && u === yo.jefe,
+    /** ¿Puedo quitarle o devolverle el acceso? Quien tiene permisos solo depende de quien lleva la app. */
+    toca: u => !!yo && u !== yo.uid && u !== yo.jefe && (yo.dueno || puede('q') && !permisos[u] && (!gente[u].b || typeof gente[u].b === 'string' && gente[u].b !== yo.jefe)),
+    async permite(u, d) { await bd(`permisos/${clave}/${u}`, { method: 'PUT', body: JSON.stringify(Object.keys(d).length ? d : null) }); await traeGente(); },
     quien: u => u ? yo && u === yo.uid ? yo.n : gente[u] ? gente[u].n : '' : '',
     codigo: t => ((t || '').toUpperCase().match(RE) || [])[0] || null,
     arranca(f) { avisa = f; conecta(); },
     info: c => abierto('info/' + c),
+    /** Qué es el código pegado: una invitación { c, info, n, i, usada, vieja } o, de versiones anteriores, el de la lista { c, info }. */
+    async mira(k) {
+      const v = await abierto('invita/' + k), c = v ? v.c : k, info = await abierto('info/' + c); if (!info) return null;
+      return v ? { c, info, n: v.n, i: k, usada: !!v.u, vieja: v.t < Date.now() - CADUCA } : { c, info, usada: true };
+    },
     hoja(e, d) { const r = estado === 'ok' && remoto && remoto[e]; encola({ e, hoja: true, h: azar(12), f: Math.max(d.fecha || Date.now(), r ? r.f + 1 : 0), m: aMapa(d.l) }); },
     /** Solo manda lo que cambia entre dos listas, para no pisar lo que hagan los demás. */
     cambios(e, antes, ahora) {
@@ -150,7 +167,7 @@ const Comp = (() => {
     },
     /** ¿Ese nombre ya está cogido en la lista? */
     async nombre(c, n) { const d = await abierto(`nombres/${c}/${pruebaNombre(n)}`); return { cogido: !!(d && d.u), r: (d && d.r) || 1 }; },
-    async entra(c, n, k, info) {
+    async entra(c, n, k, info, inv) {
       const s = pruebaNombre(n), d = await abierto(`nombres/${c}/${s}`), r = (d && d.r) || 1, email = await correo(c, s, r); let u;
       if (k.length < 6) throw Error('La clave tiene que tener al menos 6 letras o números.');
       if (d && d.u) {
@@ -158,12 +175,13 @@ const Comp = (() => {
         const q = await pide(`${BD}/gente/${c}/${u.uid}.json?auth=${pase.t}`); if (!q.ok) throw Error('Ahora no tienes acceso. Habla con ' + (info.n || 'quien te invitó') + '.');
         const g = await q.json(); return dentro(c, u, (g && g.n) || n, info.dueno === u.uid);
       }
+      if (!inv) throw Error('Para entrar por primera vez necesitas una invitación tuya. Pídesela a ' + (info.n || 'quien te invitó') + '.');
       try { u = await cuenta('signUp', { email, password: k }); } catch (e) {
         if (e.cod !== 'EMAIL_EXISTS') throw e.cod ? Error('No se ha podido crear tu usuario. Prueba otra vez.') : e;
         try { u = await cuenta('signInWithPassword', { email, password: k }); } catch (x) { throw x.cod ? Error('Ese nombre ya está empezado con otra clave. Añade tu apellido.') : x; }
       }
-      try { await junto({ [`nombres/${c}/${s}`]: { u: u.uid, r }, [`gente/${c}/${u.uid}`]: { n: n.trim(), s, d: HORA } }); }
-      catch (e) { throw e.cod === 401 ? Error('Ahora mismo no entra gente nueva. Habla con ' + (info.n || 'quien te invitó') + '.') : e; }
+      try { await junto({ [`nombres/${c}/${s}`]: { u: u.uid, r }, [`gente/${c}/${u.uid}`]: { n: n.trim(), s, d: HORA, i: inv }, [`invita/${inv}/u`]: u.uid }); }
+      catch (e) { throw e.cod === 401 ? Error('Esta invitación ya no vale. Pide otra a ' + (info.n || 'quien te invitó') + '.') : e; }
       return dentro(c, u, n.trim(), false);
     },
     /** El encargado entra sin clave: la app le crea una por dentro. Sirve para empezar una lista o para hacerse cargo de la que creó con la versión anterior. */
@@ -172,19 +190,27 @@ const Comp = (() => {
       const email = await correo(k.c, s, 1); let u;
       try { u = await cuenta('signUp', { email, password: k.k }); } catch (e) { if (e.cod !== 'EMAIL_EXISTS') throw e.cod ? Error('No se ha podido crear. Prueba otra vez.') : e; u = await cuenta('signInWithPassword', { email, password: k.k }).catch(() => { throw Error('Prueba con otro nombre.'); }); }
       const d = { ['info/' + k.c]: { dueno: u.uid, n: n.trim() }, [`nombres/${k.c}/${s}`]: { u: u.uid, r: 1 }, [`gente/${k.c}/${u.uid}`]: { n: n.trim(), s, d: HORA } };
-      if (!clave) for (const e in listas) d[`listas/${k.c}/${e}`] = { f: listas[e].fecha || 0, v: HORA, q: u.uid, h: azar(12), m: aMapa(listas[e].l) };
+      if (!clave) for (const e in listas) d[`listas/${k.c}/${e}`] = { f: listas[e].fecha || 0, v: HORA, q: u.uid, c: u.uid, h: azar(12), m: aMapa(listas[e].l) };
       try { await junto(d); } catch (e) { throw e.cod === 401 ? Error('Esta lista ya está en marcha. Pide que te inviten.') : e; }
       pon('fundando', null); return dentro(k.c, u, n.trim(), true);
     },
-    sal() { cierra(); clave = null; yo = null; pase = null; gente = {}; cola = []; remoto = null; for (const k of ['clave', 'yo', 'cola', 'gente', 'vistos']) pon(k, null); estado = 'sin'; avisa({}); },
+    sal() { cierra(); clave = null; yo = null; pase = null; gente = {}; permisos = {}; pend = {}; cola = []; remoto = null; for (const k of ['clave', 'yo', 'cola', 'gente', 'vistos', 'permisos']) pon(k, null); estado = 'sin'; avisa({}); },
 
-    /* ----- Solo el encargado (lo comprueba la base, no solo la app) ----- */
+    /* ----- Solo quien tiene permiso (lo comprueba la base, no solo la app) ----- */
     traeGente,
-    async quita(u, si) { await bd(`gente/${clave}/${u}/b`, si ? { method: 'PUT', body: 'true' } : { method: 'DELETE' }); await traeGente(); },
+    async quita(u, si) { await junto({ [`gente/${clave}/${u}/b`]: si ? yo.uid : null, ...(si && yo.dueno ? { [`permisos/${clave}/${u}`]: null } : {}) }); await traeGente(); },
     async perdida(u) { // se le borra la clave: al volver a entrar con su nombre, elige otra
-      const g = gente[u], d = await abierto(`nombres/${clave}/${g.s}`); await junto({ [`nombres/${clave}/${g.s}`]: { r: ((d && d.r) || 1) + 1 }, [`gente/${clave}/${u}/b`]: true, [`gente/${clave}/${u}/x`]: true }); await traeGente();
+      const g = gente[u], d = await abierto(`nombres/${clave}/${g.s}`); await junto({ [`nombres/${clave}/${g.s}`]: { r: ((d && d.r) || 1) + 1 }, ...(g.b ? {} : { [`gente/${clave}/${u}/b`]: yo.uid }), [`gente/${clave}/${u}/x`]: true, ...(yo.dueno ? { [`permisos/${clave}/${u}`]: null } : {}) }); await traeGente();
     },
-    async cerrada(si) { await bd(`info/${clave}`, { method: 'PATCH', body: JSON.stringify({ cerrada: si ? true : null }) }); await traeGente(); },
+    /** Invitación nueva para una persona. La que tuviera sin usar deja de valer. */
+    async invita(n) {
+      n = n.trim(); const s = pruebaNombre(n), d = await abierto(`nombres/${clave}/${s}`); if (d && d.u) throw Error('Ya hay alguien que se llama ' + n + '. Añade su apellido.');
+      await traeGente(); const i = azar(24).match(/.{4}/g).join('-'), m = (yo.num || 0) + 1, x = { [`invita/${i}`]: { c: clave, n, s, m, t: HORA }, [`pend/${clave}/${i}`]: { n, s, m, t: HORA }, [`info/${clave}/i`]: m };
+      for (const k in pend) if (pend[k].s === s) { x[`pend/${clave}/${k}`] = null; x[`invita/${k}`] = null; }
+      await junto(x); await traeGente(); return { i, m, n };
+    },
+    async anula(i) { await junto({ [`pend/${clave}/${i}`]: null, [`invita/${i}`]: null }); await traeGente(); },
+    caducada: x => x.t < Date.now() - CADUCA,
     async miClave(k) { if (k.length < 6) throw Error('Pon al menos 6 letras o números.'); const u = await cuenta('update', { idToken: await permiso(), password: k }).catch(e => { throw e.cod ? Error('No se ha podido poner. Prueba otra vez.') : e; }); yo.rt = u.rt || yo.rt; pon('yo', yo); },
     async historial(e) {
       const d = await bd(`historial/${clave}/${e}`) || {}, l = Object.entries(d).map(([id, r]) => ({ id, ...r, n: Object.keys(r.m || {}).length })).sort((a, b) => b.s - a.s);

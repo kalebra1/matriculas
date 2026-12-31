@@ -81,7 +81,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:ro
 
 @media(max-height:680px){#empresas span{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #empresas .act{display:none}#empresas em{font-size:24px}.placa{height:70px}#personas{top:140px}#coche{width:min(250px,66vw)}#sale{gap:7px;padding-top:8px}.de{padding:10px 16px;gap:5px}}
-#empresas .act{margin-top:3px;font-size:12.500px;font-weight:500}
+#empresas .act{margin-top:3px;font-size:12.500px;font-weight:500}#empresas .por{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:700;font-size:15px}
 
 /* Empresa */
 .vuelve{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;flex:none;background:#ffffffe6;color:var(--tinta);box-shadow:var(--sombra)}
@@ -138,6 +138,9 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:ro
 .tipo{display:flex;border-radius:99px;background:var(--gris);padding:4px;flex:none}
 .tipo button{flex:1;min-height:44px;font-weight:700;padding:0 8px;border-radius:99px;color:var(--suave)}
 .tipo [aria-pressed=true]{background:var(--tinta);color:#fff}
+.busca{display:flex;align-items:center;margin:14px 16px 0;padding:0 6px 0 16px;height:54px;flex:none;background:#fff;border-radius:99px;box-shadow:var(--sombra)}.busca svg{width:24px;height:24px;flex:none;color:var(--suave)}
+.busca input{flex:1;height:100%;border:0;background:none;outline:none;padding:0 10px;font:700 24px/1 Placa;text-transform:uppercase;user-select:text;-webkit-user-select:text}.busca input::placeholder{text-transform:none;font:500 18px/1 Barlow;color:var(--suave)}.busca:focus-within{outline:3px solid var(--amar)}.busca button{width:44px;height:44px;display:grid;place-items:center}
+.buscando>:not(.fila):not(#nohay){display:none!important}#nohay{background:#fff;border-radius:22px;padding:18px;display:grid;gap:8px;text-align:center}#nohay b{font:700 22px/1.2 Barlow}#nohay p{margin:0;color:var(--suave)}
 .anade{display:flex;gap:8px;margin-bottom:16px}
 .anade button{min-height:50px;border-radius:99px;background:var(--tinta);color:#fff;font-weight:700;padding:0 20px}
 .tach{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:8px}.tach button{min-height:44px;padding:0 14px;background:#fff;border-radius:99px;font:700 21px/1 Placa;text-decoration:line-through;color:var(--suave)}
@@ -161,6 +164,8 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:ro
 #aviso span{flex:1;line-height:1.3}
 #aviso button{color:var(--amar);font-weight:700;min-height:44px}
 .enlace{min-height:40px;font-size:15px;color:var(--suave);text-decoration:underline;text-underline-offset:3px}.abajo{display:flex;flex-wrap:wrap;justify-content:center;column-gap:22px}
+.permisos{display:grid;gap:8px}.permisos button{display:flex;align-items:center;gap:12px;text-align:left;background:var(--gris);border-radius:20px;padding:10px 14px 10px 18px}.permisos span{flex:1;display:grid}.permisos b{font:700 18px/1.2 Barlow}.permisos small{color:var(--suave);font-size:15px}
+.permisos i{flex:none;width:52px;height:32px;border-radius:99px;background:#aeb8c1;position:relative;transition:background .2s}.permisos i::after{content:"";position:absolute;left:3px;top:3px;width:26px;height:26px;border-radius:50%;background:#fff;transition:transform .2s}.permisos [aria-checked=true] i{background:var(--si)}.permisos [aria-checked=true] i::after{transform:translateX(20px)}
 .gente{display:grid;gap:8px;max-height:38vh;overflow:auto}.gente button{background:var(--gris);border-radius:20px;padding:10px 18px;text-align:left;display:grid;flex:none}.gente b{font:700 20px/1.2 Barlow}.gente span{color:var(--suave);font-size:15px}.gente .fuera b{text-decoration:line-through;color:var(--suave)}
 #mano input.normal{text-transform:none;font:600 26px/1 Barlow}
 #nueva{position:fixed;inset:0;z-index:15;background:linear-gradient(#0b6b3a,#19a35b);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px 24px calc(20px + env(safe-area-inset-bottom));text-align:center;overflow:auto}
@@ -207,13 +212,13 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:ro
 
 <main class="vista" id="empresa" hidden>
   <div class="escena"><svg class="fondo" viewBox="0 0 400 220" preserveAspectRatio="none" aria-hidden="true"><path fill="#5f93a8" d="M0 96Q50 50 104 82T210 62T318 80T400 52V220H0z"/><path fill="#2f7258" d="M0 128Q70 90 150 118T300 108T400 122V220H0z"/><path fill="#3a424b" d="M0 146H400V220H0z"/><path fill="#f4f6f7" d="M0 151H400V154H0z"/><g class="rayas" fill="#f4f6f7"><path d="M10 194h52v5H10zM98 194h52v5H98zM186 194h52v5h-52zM274 194h52v5h-52zM362 194h52v5h-52zM450 194h52v5h-52z"/></g></svg><span class="nube" style="top:26%"></span><span class="nube b" style="top:42%"></span><button class="vuelve" data-atras aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><div class="camion"></div></div>
-  <div class="estado"><h1></h1><b id="cuantasE"></b><p id="fecha"></p><p id="ojo"></p></div>
+  <div class="estado"><h1></h1><b id="cuantasE"></b><p id="fecha"></p><p id="ultimo" hidden></p><p id="ojo"></p></div>
   <div class="hacer">
     <button class="fuerte" id="foto"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="3.6"/></svg>Foto a la hoja</button>
     <div class="mas">
       <button id="archivo"><i><svg viewBox="0 0 24 24"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5M12.500 18v-6M9.800 14.500l2.700-2.700 2.700 2.700"/></svg></i>Foto o PDF guardado</button>
       <button id="mas"><i><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></i>Meter a mano</button>
-      <button id="lista"><i><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/></svg></i>Ver la lista</button>
+      <button id="lista"><i><svg viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11M4.500 6h.01M4.500 12h.01M4.500 18h.01"/></svg></i>Buscar y corregir</button>
       <button id="papel"><i><svg viewBox="0 0 24 24"><path d="M7 8V3h10v5M7 17H4V9h16v8h-3M7 14h10v7H7z"/></svg></i>Imprimir o enviar</button>
       <button id="atrasE" hidden><i><svg viewBox="0 0 24 24"><path d="M4 9h10a6 6 0 0 1 0 12H8M4 9l5-5M4 9l5 5"/></svg></i>Volver atrás</button>
     </div>
@@ -230,6 +235,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:ro
 
 <main class="vista" id="revisar" hidden>
   <header class="cab"><button class="vuelve" data-atras aria-label="Volver"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1></h1><p id="cuantas"></p></header>
+  <div class="busca"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.500"/><path d="M16 16l5 5"/></svg><input id="cual" placeholder="Buscar una matrícula" aria-label="Buscar una matrícula" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="12"><button id="borraCual" aria-label="Borrar la búsqueda" hidden><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div id="cuerpo"></div>
   <footer class="pie">
     <button id="otra" aria-label="Añadir otra página"><svg viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z"/><path d="M12 10.500v5M9.500 13h5"/></svg>Otra página</button>
@@ -254,7 +260,7 @@ svg{display:block;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:ro
 <script src="motor.js"></script>
 <script src="compartida.js"></script>
 <script src="papel.js"></script>
-<script>const VER={nombre:"0.06"}</script>
+<script>const VER={nombre:"0.07"}</script>
 <script src="iphone.js"></script>
 <script src="app.js"></script>
 </body>

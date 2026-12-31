@@ -32,9 +32,10 @@ function pintaEmpresa() {
   const e = emp(actual), d = listas[actual];
   $('empresa').querySelector('h1').textContent = e.n; $('empresa').querySelector('.camion').innerHTML = camion(e.n);
   $('cuantasE').textContent = d ? cuantas(d.l.length) : 'Falta la hoja';
-  $('fecha').textContent = !d ? 'Haz una foto a la hoja de ' + e.n + '.' : d.fecha ? 'Última actualización: ' + dia(d.fecha, true) + deQuien(d.q) : 'Puestas a mano. Falta la foto de la hoja.';
+  $('fecha').textContent = !d ? 'Haz una foto a la hoja de ' + e.n + '.' : d.fecha ? 'Hoja puesta el ' + dia(d.fecha, true) + deQuien(d.q) : 'Puestas a mano. Falta la foto de la hoja.';
+  const u = ultimo(d); $('ultimo').hidden = !(u && u.n && d.c && (d.c !== d.q || d.v - d.fecha > 6e4)); $('ultimo').textContent = u ? 'Último cambio: ' + u.n + ', ' + dia(u.f) : '';
   $('ojo').textContent = d ? 'Al guardar una foto nueva se borra esta lista.' : '';
-  $('lista').hidden = $('papel').hidden = !d; $('atrasE').hidden = !(Comp.yo && Comp.yo.dueno);
+  $('lista').hidden = $('papel').hidden = !d; $('atrasE').hidden = !Comp.puede('h');
   $('soy').hidden = !Comp.yo; if (Comp.yo) $('soy').textContent = Comp.yo.n + ' · Mi usuario';
 }
 
@@ -100,16 +101,17 @@ function selTipo(m, alCambiar) {
   return d;
 }
 
+const ultimo = d => !d ? null : d.c && d.v ? { n: Comp.quien(d.c), f: d.v } : d.fecha ? { n: Comp.quien(d.q), f: d.fecha } : null; // quién hizo el último cambio y cuándo
 function pintaBuscar() {
   const S = $('sale'), N = $('num'), T = todas(), pone = (...x) => N.replaceChildren(...x.map(([t, h]) => el('span', { textContent: t, className: h ? 'hueco' : '' })));
   $('empresas').replaceChildren(...EMP.map(e => {
-    const d = listas[e.id];
+    const d = listas[e.id], u = ultimo(d);
     return el('button', { className: e.id, onclick: () => { actual = e.id; pon('actual', actual); ver('empresa'); } },
       el('b', { textContent: e.n }), el('em', { textContent: d ? d.l.length : 0 }), el('span', { textContent: d && d.l.length === 1 ? 'matrícula' : 'matrículas' }),
-      ...(d && d.fecha ? [el('span', { className: 'act', textContent: Comp.quien(d.q) ? 'Actualizó ' + Comp.quien(d.q) : 'Actualizado' })] : []), el('span', { textContent: d && d.fecha ? dia(d.fecha) : d ? 'A mano' : 'Falta la hoja' }));
+      ...(u ? [el('span', { className: 'act', textContent: u.n ? 'Último cambio' : 'Actualizado' }), ...(u.n ? [el('span', { className: 'por', textContent: u.n })] : [])] : []), el('span', { textContent: u ? dia(u.f) : d ? 'A mano' : 'Falta la hoja' }));
   }));
   const V = $('buscar'), pon1 = c => { V.className = 'vista ' + c; }; pon1(''); $('limpia').hidden = !num;
-  $('personas').hidden = !!num || Comp.estado !== 'ok' || !Comp.yo || !Comp.yo.dueno; $('personas').querySelector('b').textContent = Object.values(Comp.gente).filter(g => !g.b).length;
+  $('personas').hidden = !!num || Comp.estado !== 'ok' || !Comp.puede('i') && !Comp.puede('q'); $('personas').querySelector('b').textContent = Object.values(Comp.gente).filter(g => !g.b).length;
   S.replaceChildren(); S.scrollTop = 0;
   const aMano = t => el('button', { className: 'mano', textContent: t, onclick: () => meterAMano(num) });
   const faltan = EMP.filter(e => !(listas[e.id] && listas[e.id].fecha)).map(e => e.n), y = l => l.length < 2 ? l.join('') : l.slice(0, -1).join(', ') + ' y ' + l[l.length - 1];
@@ -289,8 +291,19 @@ function pintaRevisar() {
     if (rev.length || tach.length) C.append(el('h2', { textContent: 'Leídas sin dudas' }));
     C.append(...ok.map(m => fila(m, e)));
   }
-  pintaTotal(); C.scrollTop = 0;
+  pintaTotal(); C.scrollTop = 0; $('cual').value = ''; filtra();
 }
+// Buscar dentro de la hoja o de la lista, para corregir una matrícula
+function filtra() {
+  const C = $('cuerpo'), q = Mat.norma($('cual').value); let n = 0, v = $('nohay'); if (v) v.remove(); $('borraCual').hidden = !q; C.classList.toggle('buscando', !!q);
+  for (const F of C.querySelectorAll('.fila')) { F.hidden = !!q && !Mat.norma(F.querySelector('.m input').value).includes(q); if (!F.hidden) n++; }
+  if (!q || n) return;
+  const otras = EMP.filter(e => e.id !== actual && listas[e.id] && listas[e.id].l.some(m => m.p.includes(q))).map(e => e.n);
+  v = el('div', { id: 'nohay' }, el('b', { textContent: 'No está en ' + emp(actual).n }), el('p', { textContent: otras.length ? 'Sí hay en ' + otras.join(' y ') + '.' : 'Prueba solo con los números.' }));
+  if (valida(q)) v.append(el('button', { className: 'mete', textContent: 'Añadir ' + Mat.bonita(q), onclick: () => { hoja.f = hoja.f.filter(m => m.p !== q); hoja.f.unshift({ p: q, t: emp(actual).tipos ? 'comodin' : null }); cambio(); pintaRevisar(); $('cual').value = Mat.bonita(q); filtra(); } }));
+  C.append(v);
+}
+$('cual').oninput = filtra; $('borraCual').onclick = () => { $('cual').value = ''; filtra(); };
 // La foto con un cuadro numerado en cada matrícula dudosa
 function laminas(rev) {
   return fotos.map((src, pg) => {
@@ -362,7 +375,7 @@ function guardar() {
   }
   listas[actual] = nueva;
   if (!pon('listas', listas)) { listas[actual] = antes; return aviso('No se ha podido guardar: el móvil no tiene espacio.'); }
-  const id = actual, ed = hoja.edita; hoja = null; if (ed) Comp.cambios(id, antes.l, nueva.l); else { if (Comp.yo) nueva.q = Comp.yo.uid; Comp.hoja(id, nueva); } fotos = []; pon('borrador', null); num = ''; elegida = null; ver('buscar');
+  const id = actual, ed = hoja.edita; hoja = null; if (ed) Comp.cambios(id, antes.l, nueva.l); else { if (Comp.yo) nueva.q = nueva.c = Comp.yo.uid, nueva.v = nueva.fecha; Comp.hoja(id, nueva); } fotos = []; pon('borrador', null); num = ''; elegida = null; ver('buscar');
   aviso(ed ? 'Cambios guardados.' : (l.length === 1 ? 'Guardada ' : 'Guardadas ') + cuantas(l.length) + ' de ' + emp(id).n + '.' + (antes ? ' La lista anterior se ha borrado.' : ''), antes && (!Comp.yo || ed) && (() => { // con la lista de todos, volver atrás una hoja es cosa del encargado
     const ya = listas[id]; listas[id] = antes; pon('listas', listas); if (ed) Comp.cambios(id, ya.l, antes.l); ver(vista);
   }));
@@ -419,16 +432,18 @@ function chipLista() {
   if (Comp.estado !== 'ok') return c('Sin conexión', 'sin', verYo);
   return '';
 }
-$('personas').onclick = () => verPersonas();
+$('personas').onclick = () => { verPersonas(); const v = $('mano').firstElementChild.firstChild; Comp.traeGente().then(() => { if (!$('mano').hidden && $('mano').firstElementChild.firstChild === v) verPersonas(); }, () => { }); }; // se enseña lo que hay y se pone al día
 
 async function empieza() {
   if (Comp.clave && !Comp.yo) { // ya tenía la lista de la versión anterior
-    try { const i = await Comp.info(Comp.clave); return i ? pideNombre(Comp.clave, i) : pideEncargado(); } catch (e) { return aviso(e.message); }
+    try { const i = await Comp.info(Comp.clave); return i ? pideNombre({ c: Comp.clave, info: i }) : pideEncargado(); } catch (e) { return aviso(e.message); }
   }
   const a = el('textarea', { id: 'codigo', placeholder: 'Pega aquí el mensaje', rows: 3, spellcheck: false }), f = nota(); a.setAttribute('aria-label', 'Mensaje con el código');
   const sigue = boton('Seguir', () => prueba(sigue, f, async () => {
     const c = Comp.codigo(a.value); if (!c) throw Error('Ahí no veo ningún código. Copia el mensaje entero y pégalo.');
-    const i = await Comp.info(c); if (!i) throw Error('Ese código no es de ninguna lista. Revisa que esté completo.'); pideNombre(c, i);
+    const v = await Comp.mira(c); if (!v) throw Error('Esta invitación no vale. Copia el mensaje entero o pide otra.');
+    if (v.usada) return pideNombre(v, true); if (v.vieja) throw Error('Esta invitación ha caducado. Pide otra a ' + (v.info.n || 'quien te invitó') + '.');
+    pideClave(v, v.n, false);
   }), 'fuerte');
   ventana(tit('Hola. ¿Te han mandado un mensaje?'), par('Copia entero el mensaje que te ha pasado tu compañero y pégalo aquí.'), a,
     movil && movil.pega ? boton('Pegar el mensaje', async () => { try { a.value = await movil.pega(); } catch (e) { f.textContent = 'No he podido pegarlo. Mantén el dedo en el recuadro y toca «Pegar».'; return; } if (Comp.codigo(a.value)) sigue.click(); else f.textContent = 'Lo que tienes copiado no lleva ningún código.'; }) : null,
@@ -439,52 +454,72 @@ function pideEncargado() {
   const b = boton('Entrar', () => prueba(b, f, async () => { await Comp.funda(i.value, listas); cierraV(); ver('buscar'); aviso('Listo, ' + Comp.yo.n + '. Ya estás en la lista.'); }), 'fuerte'); alEnter(i, b);
   ventana(tit('¿Cómo te llamas?'), par('Verás quién entra, podrás quitarle el acceso y volver atrás si alguien se equivoca. No necesitas clave.'), i, f, b, boton('Ahora no', cierraV)); i.focus();
 }
-function pideNombre(c, info) {
-  const i = campo({ id: 'persona', placeholder: 'Tu nombre', maxLength: 30, autocapitalize: 'words' }), f = nota();
-  const b = boton('Seguir', () => prueba(b, f, async () => pideClave(c, info, i.value.trim(), (await Comp.nombre(c, i.value)).cogido)), 'fuerte'); alEnter(i, b);
-  ventana(tit('¿Cómo te llamas?'), par('Tu nombre saldrá cuando actualices una hoja, para saber quién la ha puesto.'), i, f, b, boton('Ahora no', cierraV)); i.focus();
+// Entrar con un usuario que ya existe. v: lo que dice Comp.mira
+function pideNombre(v, usada) {
+  const i = campo({ id: 'persona', placeholder: 'Tu nombre', maxLength: 30, autocapitalize: 'words' }), f = nota(), q = v.info.n || 'quien te invitó';
+  const b = boton('Seguir', () => prueba(b, f, async () => { const n = i.value.trim(); if (!(await Comp.nombre(v.c, n)).cogido) throw Error('No hay nadie con ese nombre. Si es tu primera vez, pide a ' + q + ' una invitación para ti.'); pideClave(v, n, true); }), 'fuerte'); alEnter(i, b);
+  ventana(tit(usada ? 'Esta invitación ya se ha usado' : '¿Cómo te llamas?'), par((usada ? 'Cada una vale para una sola persona. ' : '') + 'Si ya tienes usuario, entra con tu nombre y tu clave. Si no, pide a ' + q + ' una invitación para ti.'), i, f, b, boton('Ahora no', cierraV)); i.focus();
 }
-function pideClave(c, info, n, cogido) {
-  const i = campo({ id: 'pase', type: 'password', placeholder: 'Clave', maxLength: 40, autocapitalize: 'none' }), f = nota();
+function pideClave(v, n, ya) {
+  const i = campo({ id: 'pase', type: 'password', placeholder: 'Clave', maxLength: 40, autocapitalize: 'none' }), f = nota(), atras = () => ya ? pideNombre(v) : empieza();
   const ve = el('button', { className: 'enlace', textContent: 'Ver la clave', onclick: () => { i.type = i.type === 'text' ? 'password' : 'text'; ve.textContent = i.type === 'text' ? 'Ocultar la clave' : 'Ver la clave'; } });
-  const b = boton('Entrar', () => prueba(b, f, async () => { await Comp.entra(c, n, i.value, info); cierraV(); num = ''; elegida = null; ver('buscar'); aviso('Hola, ' + Comp.yo.n + '. Ya tienes las matrículas de todos.'); }), 'fuerte'); alEnter(i, b);
-  ventana(tit(cogido ? 'Ya hay alguien que se llama ' + n : 'Hola, ' + n), par(cogido ? 'Si eres tú, pon tu clave. Si no, vuelve y añade tu apellido.' : 'Elige una clave solo para ti, de 6 letras o números como mínimo. Te la pedirá si cambias de móvil.'), i, ve, f, b,
-    cogido ? boton('He perdido la clave', () => ventana(tit('He perdido la clave'), par('Pídele a ' + (info.n || 'quien te invitó') + ' que entre en «Personas», toque tu nombre y pulse «Ha perdido la clave». Después vuelve a entrar con tu nombre y elige una nueva.'), boton('Volver', () => pideNombre(c, info)))) : null,
-    boton('Volver', () => pideNombre(c, info))); i.focus();
+  const b = boton('Entrar', () => prueba(b, f, async () => { await Comp.entra(v.c, n, i.value, v.info, ya ? null : v.i); cierraV(); num = ''; elegida = null; ver('buscar'); aviso('Hola, ' + Comp.yo.n + '. Ya tienes las matrículas de todos.'); }), 'fuerte'); alEnter(i, b);
+  ventana(tit('Hola, ' + n), par(ya ? 'Pon tu clave.' : 'Elige una clave solo para ti, de 6 letras o números como mínimo. Te la pedirá si cambias de móvil. Tu nombre saldrá cuando actualices una hoja.'), i, ve, f, b,
+    ya ? boton('He perdido la clave', () => ventana(tit('He perdido la clave'), par('Díselo a ' + (v.info.n || 'quien te invitó') + ': te mandará una invitación nueva y podrás elegir otra clave.'), boton('Volver', () => pideClave(v, n, ya)))) : boton('Ya tengo usuario', () => pideNombre(v)),
+    boton('Volver', atras)); i.focus();
 }
 
-function invita() {
-  const b = (t, q) => boton(t, () => { if (Comp.yo.cerrada) Comp.cerrada(false).catch(e => aviso(e.message)); manda(q); }, 'fuerte');
-  ventana(tit('¿Qué móvil tiene tu compañero?'), par('Se manda un mensaje con el enlace y los pasos para su móvil.' + (Comp.yo.cerrada ? ' Ahora no puede entrar gente nueva: al invitar se vuelve a abrir.' : '')), b('iPhone', 'iphone'), b('Android', 'android'), boton('No lo sé', () => { if (Comp.yo.cerrada) Comp.cerrada(false).catch(e => aviso(e.message)); manda(''); }), boton('Volver', verPersonas));
+function invita(nombre) { // cada invitación es para una persona y vale una vez
+  const i = campo({ id: 'persona', placeholder: 'Nombre de tu compañero', maxLength: 30, autocapitalize: 'words' }), f = nota(); if (typeof nombre === 'string') i.value = nombre;
+  const b = (t, q, k) => { const x = boton(t, () => prueba(x, f, async () => manda(await Comp.invita(i.value), q)), k); return x; };
+  ventana(tit('Invitar a un compañero'), par('Escribe su nombre y toca el móvil que tiene. El código será solo para él y valdrá una vez.'), i, f, b('Tiene iPhone', 'iphone', 'fuerte'), b('Tiene Android', 'android', 'fuerte'), b('No sé qué móvil tiene', ''), boton('Volver', verPersonas));
+  if (!i.value) i.focus();
 }
-function manda(q) { // q: iphone, android o nada si no se sabe
-  const abre = 'Abre Matrículas, pulsa «Pegar el mensaje» y pon tu nombre y una clave.';
-  const pasos = ['Copia este mensaje entero.', ...(q === 'iphone' ? ['Abre este enlace con Safari: ' + INSTALA + '#iphone', 'Toca Compartir y luego «Añadir a pantalla de inicio».'] : q === 'android' ? ['Abre este enlace, descarga la app e instálala: ' + INSTALA + '#android'] : ['Abre este enlace, elige iPhone o Android e instala la app: ' + INSTALA]), abre];
-  const t = 'Matrículas del trabajo. No pases este mensaje a nadie de fuera.\n\n' + pasos.map((p, i) => i + 1 + '. ' + p).join('\n') + '\n\nCódigo: ' + Comp.clave;
-  if (movil && movil.comparte) movil.comparte(t); else if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => aviso('Mensaje copiado.'), () => { });
+function manda(v, q) { // v: invitación { i, m, n }; q: iphone, android o nada si no se sabe
+  const pasos = ['Copia este mensaje entero.', ...(q === 'iphone' ? ['Abre este enlace con Safari: ' + INSTALA + '#iphone', 'Toca Compartir y luego «Añadir a pantalla de inicio».'] : q === 'android' ? ['Abre este enlace, descarga la app e instálala: ' + INSTALA + '#android'] : ['Abre este enlace, elige iPhone o Android e instala la app: ' + INSTALA]), 'Abre Matrículas, pulsa «Pegar el mensaje» y elige una clave.'];
+  const t = 'Matrículas del trabajo. Invitación n.º ' + v.m + ', solo para ' + v.n + '. Vale una vez y caduca en 7 días.\n\n' + pasos.map((p, i) => i + 1 + '. ' + p).join('\n') + '\n\nCódigo: ' + v.i;
+  const va = () => { if (movil && movil.comparte) movil.comparte(t); else if (navigator.clipboard) navigator.clipboard.writeText(t).then(() => aviso('Mensaje copiado.'), () => { }); };
+  ventana(tit('Invitación n.º ' + v.m + ' para ' + v.n), par('Mándasela solo a ' + v.n + '. En cuanto entre, el código deja de valer.'), boton('Mandar el mensaje', va, 'fuerte'), boton('Volver', verPersonas));
+  if (movil && !movil.iphone) va(); // el iPhone solo deja compartir justo al tocar un botón
 }
 function verYo() {
   const n = Comp.pendientes;
   ventana(tit(Comp.yo.n), par(Comp.estado === 'fuera' ? 'Te han quitado el acceso. La lista de este móvil ya no se actualiza.' : Comp.estado === 'ok' ? 'Todo lo que cambies lo ven los demás al momento.' : 'Ahora no hay conexión. Ves la última lista que llegó' + (n ? ', y tus cambios se mandarán solos.' : '.')),
-    boton('Salir en este móvil', () => { cierraV(); pide('Para volver a entrar necesitarás el mensaje con el código' + (Comp.yo.dueno ? '. Si no te has puesto una clave en «Personas», no podrás volver.' : ' y tu clave.'), 'Salir', 'Cancelar', () => { Comp.sal(); listas = {}; pon('listas', listas); num = ''; elegida = null; ver('buscar'); }); }), boton('Cerrar', cierraV, 'fuerte'));
+    boton('Salir en este móvil', () => { cierraV(); pide('Para volver a entrar necesitarás el mensaje de una invitación' + (Comp.yo.dueno ? '. Si no te has puesto una clave en «Personas», no podrás volver.' : ' y tu clave.'), 'Salir', 'Cancelar', () => { Comp.sal(); listas = {}; pon('listas', listas); num = ''; elegida = null; ver('buscar'); }); }), boton('Cerrar', cierraV, 'fuerte'));
 }
+const puesto = u => Comp.permisos(u).e ? 'Encargado' : 'Expendedor';
 function verPersonas() {
   const g = Object.entries(Comp.gente).filter(([, x]) => !x.x).sort((a, b) => !!a[1].b - !!b[1].b || a[1].d - b[1].d), f = nota();
-  const cierraP = boton(Comp.yo.cerrada ? 'Volver a dejar entrar gente nueva' : 'No dejar entrar a nadie más', () => prueba(cierraP, f, async () => { await Comp.cerrada(!Comp.yo.cerrada); verPersonas(); }));
-  ventana(tit('Personas'), Comp.yo.cerrada ? par('Ahora no puede entrar gente nueva.') : null, el('div', { className: 'gente' }, ...g.map(([u, x]) => {
-    const b = el('button', { onclick: () => verPersona(u) }, el('b', { textContent: x.n }), el('span', { textContent: x.b ? 'Sin acceso' : u === Comp.yo.uid ? 'Expendedor (tú)' : 'Expendedor · entró el ' + dia(x.d) })); b.className = x.b ? 'fuera' : ''; b.disabled = u === Comp.yo.uid; return b;
-  })), f, boton('Invitar a un compañero', invita, 'fuerte'), cierraP, boton('Mi clave para entrar en otro móvil', verMiClave), boton('Cerrar', cierraV));
+  const p = Object.entries(Comp.pend).sort((a, b) => a[1].m - b[1].m);
+  ventana(tit('Personas'), el('div', { className: 'gente' }, ...g.map(([u, x]) => {
+    const b = el('button', { onclick: () => verPersona(u) }, el('b', { textContent: x.n }), el('span', { textContent: x.b ? 'Sin acceso' : puesto(u) + (u === Comp.yo.uid ? ' (tú)' : Comp.esDueno(u) ? ' · lleva la app' : (Object.keys(Comp.permisos(u)).some(k => k !== 'e') ? ' con permisos' : '') + ' · entró el ' + dia(x.d)) })); b.className = x.b ? 'fuera' : ''; b.disabled = !Comp.toca(u); return b;
+  }), ...p.map(([k, x]) => { const b = el('button', { onclick: () => verInvitacion(k, x) }, el('b', { textContent: x.n }), el('span', { textContent: 'Invitación n.º ' + x.m + (Comp.caducada(x) ? ', caducada' : ', sin usar') })); return b; })),
+    f, Comp.puede('i') ? boton('Invitar a un compañero', invita, 'fuerte') : null, Comp.yo.dueno ? boton('Mi clave para entrar en otro móvil', verMiClave) : null, boton('Cerrar', cierraV));
+}
+function verInvitacion(k, x) {
+  const f = nota(), a = boton('Anularla', () => prueba(a, f, async () => { await Comp.anula(k); verPersonas(); }));
+  ventana(tit(x.n), par('Invitación n.º ' + x.m + ', del ' + dia(x.t) + '. ' + (Comp.caducada(x) ? 'Ha caducado.' : 'Todavía no la ha usado.')), f, boton('Mandarle otra nueva', () => invita(x.n), 'fuerte'), a, boton('Volver', verPersonas));
 }
 function verPersona(u) {
-  const x = Comp.gente[u], f = nota(), hace = (b, t, si) => pide(t, 'Aceptar', 'Cancelar', () => prueba(b, f, async () => { await si(); verPersonas(); }));
-  const q = boton(x.b ? 'Devolverle el acceso' : 'Quitarle el acceso', () => x.b ? prueba(q, f, async () => { await Comp.quita(u, false); verPersonas(); }) : hace(q, x.n + ' dejará de ver y cambiar la lista.', () => Comp.quita(u, true)));
-  const k = boton('Ha perdido la clave', () => hace(k, 'Se borra la clave de ' + x.n + '. Tendrá que entrar otra vez con el mismo nombre y elegir una nueva.', () => Comp.perdida(u)));
-  ventana(tit(x.n), par(x.b ? 'Ahora no tiene acceso.' : 'Entró el ' + dia(x.d) + '.'), f, x.b ? null : k, q, boton('Volver', verPersonas));
+  const x = Comp.gente[u], f = nota(), hace = (b, t, si, luego) => pide(t, 'Aceptar', 'Cancelar', () => prueba(b, f, async () => { await si(); (luego || verPersonas)(); }));
+  const con = Object.keys(Comp.permisos(u)).length ? ' También pierde sus permisos.' : '';
+  const q = boton(x.b ? 'Devolverle el acceso' : 'Quitarle el acceso', () => x.b ? prueba(q, f, async () => { await Comp.quita(u, false); verPersonas(); }) : hace(q, x.n + ' dejará de ver y cambiar la lista.' + con, () => Comp.quita(u, true)));
+  const k = boton('Ha perdido la clave', () => hace(k, 'Se borra la clave de ' + x.n + '. Tendrás que mandarle una invitación nueva para que elija otra.' + con, () => Comp.perdida(u), () => invita(x.n)));
+  ventana(tit(x.n), par(x.b ? 'Ahora no tiene acceso.' : 'Entró el ' + dia(x.d) + '.'), f, Comp.yo.dueno && !x.b ? boton('Permisos', () => verPermisos(u), 'fuerte') : null, x.b || !Comp.puede('i') ? null : k, q, boton('Volver', verPersonas));
+}
+function verPermisos(u) { // solo quien lleva la app
+  const x = Comp.gente[u], d = { ...Comp.permisos(u) }, f = nota();
+  const op = (k, t, s) => { const b = el('button', { onclick: () => { if (d[k]) delete d[k]; else d[k] = true; b.setAttribute('aria-checked', !!d[k]); } }, el('span', {}, el('b', { textContent: t }), el('small', { textContent: s })), el('i')); b.setAttribute('role', 'switch'); b.setAttribute('aria-checked', !!d[k]); return b; };
+  const g = boton('Guardar', () => prueba(g, f, async () => { await Comp.permite(u, d); verPersonas(); aviso('Permisos de ' + x.n + ' guardados.'); }), 'fuerte');
+  ventana(tit('Permisos de ' + x.n), el('div', { className: 'permisos' },
+    op('e', 'Es el encargado', 'Sale como encargado en la lista'), op('i', 'Invitar a compañeros', 'Mandar invitaciones y anularlas'),
+    op('q', 'Quitar el acceso', 'A expendedores sin permisos'), op('h', 'Volver atrás', 'Recuperar una hoja anterior')),
+    par('Solo tú das y quitas permisos. Nadie puede quitarte el acceso a ti.'), f, g, boton('Volver', () => verPersona(u)));
 }
 function verMiClave() {
   const i = campo({ id: 'pase', type: 'text', placeholder: 'Clave nueva', maxLength: 40, autocapitalize: 'none' }), f = nota();
   const b = boton('Guardar mi clave', () => prueba(b, f, async () => { await Comp.miClave(i.value); verPersonas(); aviso('Clave guardada. Apúntala en un sitio seguro.'); }), 'fuerte'); alEnter(i, b);
-  ventana(tit('Mi clave'), par('En este móvil no la necesitas. Sirve para entrar con tus mismas opciones si cambias de móvil o borras la app: usa el mismo mensaje de invitar, tu nombre (' + Comp.yo.n + ') y esta clave.'), i, f, b, boton('Volver', verPersonas)); i.focus();
+  ventana(tit('Mi clave'), par('En este móvil no la necesitas. Sirve para entrar con tus mismas opciones si cambias de móvil o borras la app: pega cualquier invitación que hayas mandado, toca «Ya tengo usuario» y pon tu nombre (' + Comp.yo.n + ') y esta clave.'), i, f, b, boton('Volver', verPersonas)); i.focus();
 }
 // Imprimir la lista o mandarla en PDF
 $('papel').onclick = () => {
@@ -514,12 +549,12 @@ $('atrasE').onclick = async () => { // volver a una hoja anterior: solo el encar
   } catch (z) { cierraV(); aviso(z.message); }
 };
 
-Comp.arranca(({ listas: n, fallo, nuevos }) => {
+Comp.arranca(({ listas: n, fallo, nuevos, cambia: otro }) => {
   if (fallo) aviso(fallo); if (nuevos && nuevos.length) aviso((nuevos.length > 1 ? 'Han entrado ' : 'Ha entrado ') + nuevos.join(', ') + '.');
   let cambia = !n;
   if (n) {
     if (n.delcom) n.delcom.l.forEach(m => { m.t = m.t || 'comodin'; });
-    const firma = d => d ? (d.fecha || 0) + (d.q || '') + d.l.map(m => m.p + (m.t || '')).sort().join() : '';
+    const firma = d => d ? (d.fecha || 0) + (d.q || '') + (d.c || '') + (d.v || '') + d.l.map(m => m.p + (m.t || '')).sort().join() : '';
     for (const e of EMP) if (firma(n[e.id]) !== firma(listas[e.id])) {
       cambia = true; const antes = listas[e.id], ya = n[e.id];
       if (ya && ya.q !== Comp.yo.uid && antes && (ya.fecha || 0) > (antes.fecha || 0) && vista !== 'revisar') aviso(e.n + ': hoja nueva' + (Comp.quien(ya.q) ? ' de ' + Comp.quien(ya.q) : '') + '.');
@@ -527,6 +562,7 @@ Comp.arranca(({ listas: n, fallo, nuevos }) => {
     }
     if (cambia) pon('listas', listas);
   }
+  if (otro && !n) { if (vista === 'buscar') pintaBuscar(); else if (vista === 'empresa' && $('mano').hidden) ver(vista); return; }
   if (cambia && (vista === 'buscar' || vista === 'empresa')) ver(vista);
 });
 if (!Comp.yo && vista === 'buscar') empieza();
