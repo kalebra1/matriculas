@@ -1,6 +1,6 @@
 {
 const EMP = [
-  { id: 'citylogic', n: 'CityLogic' },
+  { id: 'citylogic', n: 'City Loging' },
   { id: 'delcom', n: 'Delcom', tipos: true }, // en Delcom se distingue tarjeta física y comodín
   { id: 'areatrans', n: 'Área Trans' }
 ];
