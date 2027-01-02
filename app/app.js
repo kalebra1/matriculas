@@ -463,7 +463,7 @@ function pideNombre(v, usada) {
 function pideClave(v, n, ya) {
   const i = campo({ id: 'pase', type: 'password', placeholder: 'Clave', maxLength: 40, autocapitalize: 'none' }), f = nota(), atras = () => ya ? pideNombre(v) : empieza();
   const ve = el('button', { className: 'enlace', textContent: 'Ver la clave', onclick: () => { i.type = i.type === 'text' ? 'password' : 'text'; ve.textContent = i.type === 'text' ? 'Ocultar la clave' : 'Ver la clave'; } });
-  const b = boton('Entrar', () => prueba(b, f, async () => { await Comp.entra(v.c, n, i.value, v.info, ya ? null : v.i); cierraV(); num = ''; elegida = null; ver('buscar'); aviso('Hola, ' + Comp.yo.n + '. Ya tienes las matrículas de todos.'); }), 'fuerte'); alEnter(i, b);
+  const b = boton('Entrar', () => prueba(b, f, async () => { await Comp.entra(v.c, n, i.value, v.info, ya ? null : v.i); cierraV(); num = ''; elegida = null; ver('buscar'); aviso('Hola, ' + Comp.yo.n + '. Ya tienes las matrículas de todos.'); marca(); setTimeout(ofrece, 4500); }), 'fuerte'); alEnter(i, b);
   ventana(tit('Hola, ' + n), par(ya ? 'Pon tu clave.' : 'Elige una clave solo para ti, de 6 letras o números como mínimo. Te la pedirá si cambias de móvil. Tu nombre saldrá cuando actualices una hoja.'), i, ve, f, b,
     ya ? boton('He perdido la clave', () => ventana(tit('He perdido la clave'), par('Díselo a ' + (v.info.n || 'quien te invitó') + ': te mandará una invitación nueva y podrás elegir otra clave.'), boton('Volver', () => pideClave(v, n, ya)))) : boton('Ya tengo usuario', () => pideNombre(v)),
     boton('Volver', atras)); i.focus();
@@ -482,10 +482,45 @@ function manda(v, q) { // v: invitación { i, m, n }; q: iphone, android o nada 
   ventana(tit('Invitación n.º ' + v.m + ' para ' + v.n), par('Mándasela solo a ' + v.n + '. En cuanto entre, el código deja de valer.'), boton('Mandar el mensaje', va, 'fuerte'), boton('Volver', verPersonas));
   if (movil && !movil.iphone) va(); // el iPhone solo deja compartir justo al tocar un botón
 }
+/* ---------- Abrir con la huella ----------
+   Lo decide cada uno en su móvil. huella: null (sin preguntar), 'no' (no quiere) o lo que devuelve el móvil al activarla. */
+const conHuella = movil && movil.huella, HUELLA = movil && movil.iphone ? 'Face ID o huella' : 'la huella', RATO = 5 * 60000;
+let huella = lee('huella', null), cerrada = false, pidiendo = false;
+const puesta = () => !!huella && huella !== 'no';
+const ponHuella = v => { huella = v; pon('huella', v); };
+const pideHuella = alta => movil.iphone ? movil.huella(alta ? Comp.yo.n : null, huella) : new Promise(ok => { window.huellaDice = ok; movil.huella(); });
+const marca = () => { if (!cerrada) pon('abierto', Date.now()); };
+async function activa() {
+  if (!await movil.puedeHuella()) return ventana(tit('Abrir con ' + HUELLA), par('Este móvil no tiene puesta la huella ni otro bloqueo. Ponlo en los ajustes del móvil y vuelve aquí.'), boton('Cerrar', cierraV));
+  const v = await pideHuella(true); if (!v) return aviso('No se ha activado. Prueba otra vez.');
+  ponHuella(v); marca(); cierraV(); aviso('Listo. Matrículas se abrirá con ' + HUELLA + '.');
+}
+async function ofrece() { // se pregunta una sola vez, cuando no hay nada más en pantalla
+  if (!conHuella || huella !== null || !Comp.yo || cerrada || vista !== 'buscar' || num || !$('mano').hidden || !$('nueva').hidden || !await movil.puedeHuella()) return;
+  ventana(tit('¿Abrir con ' + HUELLA + '?'), par('Así nadie más ve las matrículas si coge tu móvil. Se pide al abrir la app, si llevas más de 5 minutos sin usarla.'), boton('Activar', activa, 'fuerte'), boton('Ahora no', () => { ponHuella('no'); cierraV(); }));
+}
+async function abre() {
+  if (pidiendo) return; pidiendo = true; $('cierreMal').textContent = '';
+  const ok = await (await movil.puedeHuella() ? pideHuella(false) : !movil.iphone); pidiendo = false; // sin bloqueo en el móvil no hay nada que pedir
+  if (ok) descorre(); else $('cierreMal').textContent = 'No se ha podido comprobar. Prueba otra vez.';
+}
+function descorre() { cerrada = false; marca(); $('cierre').hidden = true; document.body.classList.remove('cerrada'); $('cierreClave').hidden = true; $('cierreK').value = ''; $('cierreMal').textContent = ''; }
+function echa() {
+  if (cerrada || !puesta() || !Comp.yo || !conHuella || Date.now() - lee('abierto', 0) < RATO) return;
+  cerrada = true; $('cierre').hidden = false; document.body.classList.add('cerrada'); $('cierreQuien').textContent = 'Hola, ' + Comp.yo.n; setTimeout(abre, 350);
+}
+if (conHuella) {
+  $('cierreSi').textContent = 'Abrir con ' + HUELLA; $('cierreSi').onclick = abre;
+  $('cierreCon').onclick = () => { $('cierreClave').hidden = !$('cierreClave').hidden; if (!$('cierreClave').hidden) $('cierreK').focus(); };
+  const b = $('cierreVa'), f = $('cierreMal'); b.onclick = () => prueba(b, f, async () => { await Comp.comprueba($('cierreK').value); descorre(); }); alEnter($('cierreK'), b);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) marca(); else echa(); });
+  echa(); setTimeout(ofrece, 2500);
+}
 function verYo() {
   const n = Comp.pendientes;
   ventana(tit(Comp.yo.n), par(Comp.estado === 'fuera' ? 'Te han quitado el acceso. La lista de este móvil ya no se actualiza.' : Comp.estado === 'ok' ? 'Todo lo que cambies lo ven los demás al momento.' : 'Ahora no hay conexión. Ves la última lista que llegó' + (n ? ', y tus cambios se mandarán solos.' : '.')),
-    boton('Salir en este móvil', () => { cierraV(); pide('Para volver a entrar necesitarás el mensaje de una invitación' + (Comp.yo.dueno ? '. Si no te has puesto una clave en «Personas», no podrás volver.' : ' y tu clave.'), 'Salir', 'Cancelar', () => { Comp.sal(); listas = {}; pon('listas', listas); num = ''; elegida = null; ver('buscar'); }); }), boton('Cerrar', cierraV, 'fuerte'));
+    !conHuella ? null : puesta() ? boton('Dejar de pedir ' + HUELLA, () => { ponHuella('no'); verYo(); }) : boton('Abrir con ' + HUELLA, activa),
+    boton('Salir en este móvil', () => { cierraV(); pide('Para volver a entrar necesitarás el mensaje de una invitación' + (Comp.yo.dueno ? '. Si no te has puesto una clave en «Personas», no podrás volver.' : ' y tu clave.'), 'Salir', 'Cancelar', () => { Comp.sal(); ponHuella(null); listas = {}; pon('listas', listas); num = ''; elegida = null; ver('buscar'); }); }), boton('Cerrar', cierraV, 'fuerte'));
 }
 const puesto = u => Comp.permisos(u).e ? 'Encargado' : 'Expendedor';
 function verPersonas() {

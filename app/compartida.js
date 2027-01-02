@@ -211,6 +211,12 @@ const Comp = (() => {
     },
     async anula(i) { await junto({ [`pend/${clave}/${i}`]: null, [`invita/${i}`]: null }); await traeGente(); },
     caducada: x => x.t < Date.now() - CADUCA,
+    /** ¿Es esta mi clave? Para abrir la app si falla la huella. */
+    async comprueba(k) {
+      const s = (gente[yo.uid] || {}).s || pruebaNombre(yo.n), d = await abierto(`nombres/${clave}/${s}`);
+      const u = await cuenta('signInWithPassword', { email: await correo(clave, s, (d && d.r) || 1), password: k }).catch(e => { throw e.cod ? Error(e.cod === 'TOO_MANY_ATTEMPTS_TRY_LATER' ? 'Demasiados intentos. Espera unos minutos.' : 'Esa no es la clave.') : e; });
+      if (u.uid !== yo.uid) throw Error('Esa no es la clave.');
+    },
     async miClave(k) { if (k.length < 6) throw Error('Pon al menos 6 letras o números.'); const u = await cuenta('update', { idToken: await permiso(), password: k }).catch(e => { throw e.cod ? Error('No se ha podido poner. Prueba otra vez.') : e; }); yo.rt = u.rt || yo.rt; pon('yo', yo); },
     async historial(e) {
       const d = await bd(`historial/${clave}/${e}`) || {}, l = Object.entries(d).map(([id, r]) => ({ id, ...r, n: Object.keys(r.m || {}).length })).sort((a, b) => b.s - a.s);

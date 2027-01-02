@@ -34,6 +34,18 @@
       mira(false); let u = Date.now();
       document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - u > 36e5) { u = Date.now(); mira(false); } });
     },
+    puedeHuella: () => window.PublicKeyCredential ? PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable().catch(() => false) : Promise.resolve(false),
+    async huella(nombre, id) { // con nombre se activa y devuelve el identificador; sin él, comprueba
+      const r = n => crypto.getRandomValues(new Uint8Array(n)), a64 = b => btoa(String.fromCharCode(...new Uint8Array(b))), de64 = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+      try {
+        if (nombre) {
+          const c = await navigator.credentials.create({ publicKey: { challenge: r(32), rp: { name: 'Matrículas' }, user: { id: r(16), name: nombre, displayName: nombre }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }], authenticatorSelection: { authenticatorAttachment: 'platform', userVerification: 'required' }, timeout: 60000 } });
+          return a64(c.rawId);
+        }
+        const c = await navigator.credentials.get({ publicKey: { challenge: r(32), allowCredentials: [{ type: 'public-key', id: de64(id), transports: ['internal'] }], userVerification: 'required', timeout: 60000 } });
+        return !!(new Uint8Array(c.response.authenticatorData)[32] & 4);
+      } catch (e) { return false; }
+    },
     buscarVersion() { if (reg) mira(true); else avisar('No he podido mirarlo. Comprueba que tienes internet.'); },
     actualizar() { avanceVersion(60); cambiando = true; if (reg && reg.waiting) reg.waiting.postMessage('pasa'); else location.reload(); }
   };
